@@ -113,10 +113,10 @@ Phase 1 is a local OP Stack learning rollup on Apple Silicon. **Native binaries 
 | yq | 4.53.3 | Homebrew |
 | jq | 1.8.2 | Homebrew |
 | Foundry (`forge`/`cast`/`anvil`) | 1.7.1 | `foundryup` |
-| optimism monorepo (sequencer) | `op-node/v1.20.2` at commit `72fcf947…` (D-0173; tag object `df1a290b` → rc tag object `a99b4868` → commit; same commit as op-reth v2.9.0); `op-batcher/v1.18.1` at commit `f73158e5…` (D-0163; tag object `0610ae13` → rc tag object `f453c3d7` → commit); `op-proposer/v1.17.0` at commit `0130abb2…` (tag object `bbaa87bf` → rc tag object `d9285d4f` → commit) | **op-node** v1.20.2 is built in `~/src/fortel2/optimism-op-reth-v2.9.0/op-node/bin/` (go1.26.11); **op-proposer** v1.17.0 in the clone `~/src/fortel2/optimism-op-proposer-v1.17.0`. `./bin/op-node` serves it since the 2026-11-17 08:45 PT sleep/wake swap (D-0173); its rollback is repoint `bin/op-node` at `~/src/fortel2/optimism-op-batcher-v1.18.1/op-node/bin/op-node` (v1.20.1) and run `dev-sleep.sh sleep` then `wake`. `./bin/op-proposer` serves v1.17.0 since 2026-10-29 10:13 PT (D-0158); its rollback is repoint at `~/src/fortel2/optimism-v1.19.11` (untagged `43c071cb`) and sleep/wake. **op-batcher** is `op-batcher/v1.18.1` at `f73158e5` (D-0163), built in the clone `~/src/fortel2/optimism-op-batcher-v1.18.1` and served by `./bin/op-batcher` since the 2026-11-06 11:21 PT swap; its rollback is repoint `bin/op-batcher` at `~/src/fortel2/optimism-op-reth-v2.8.0/op-batcher/bin/op-batcher` (v1.18.0) and restart the batcher |
+| optimism monorepo (sequencer) | **Since 2026-11-30 15:36 PT (D-0175): `op-node/v1.21.0` at commit `2ad37990…` (clone `~/src/fortel2/optimism-op-node-v1.21.0`, go1.26.11) and `op-proposer/v1.17.1` at commit `5080a8cd…` (clone `~/src/fortel2/optimism-op-proposer-v1.17.1`, go1.26.11). op-node rollback is repoint `bin/op-node` at `~/src/fortel2/optimism-op-reth-v2.9.0/op-node/bin/op-node` (v1.20.2); op-proposer rollback is repoint `bin/op-proposer` at `~/src/fortel2/optimism-op-proposer-v1.17.0/op-proposer/bin/op-proposer`; then sleep/wake. op-batcher is unchanged. The rest of this cell is the previous state.** Previously `op-node/v1.20.2` at commit `72fcf947…` (D-0173; tag object `df1a290b` → rc tag object `a99b4868` → commit; same commit as op-reth v2.9.0); `op-batcher/v1.18.1` at commit `f73158e5…` (D-0163; tag object `0610ae13` → rc tag object `f453c3d7` → commit); `op-proposer/v1.17.0` at commit `0130abb2…` (tag object `bbaa87bf` → rc tag object `d9285d4f` → commit) | **op-node** v1.20.2 is built in `~/src/fortel2/optimism-op-reth-v2.9.0/op-node/bin/` (go1.26.11); **op-proposer** v1.17.0 in the clone `~/src/fortel2/optimism-op-proposer-v1.17.0`. `./bin/op-node` serves it since the 2026-11-17 08:45 PT sleep/wake swap (D-0173); its rollback is repoint `bin/op-node` at `~/src/fortel2/optimism-op-batcher-v1.18.1/op-node/bin/op-node` (v1.20.1) and run `dev-sleep.sh sleep` then `wake`. `./bin/op-proposer` serves v1.17.0 since 2026-10-29 10:13 PT (D-0158); its rollback is repoint at `~/src/fortel2/optimism-v1.19.11` (untagged `43c071cb`) and sleep/wake. **op-batcher** is `op-batcher/v1.18.1` at `f73158e5` (D-0163), built in the clone `~/src/fortel2/optimism-op-batcher-v1.18.1` and served by `./bin/op-batcher` since the 2026-11-06 11:21 PT swap; its rollback is repoint `bin/op-batcher` at `~/src/fortel2/optimism-op-reth-v2.8.0/op-batcher/bin/op-batcher` (v1.18.0) and restart the batcher |
 | optimism monorepo (prestate) | `op-node/v1.19.2` (`da197e45…`) | `~/src/fortel2/optimism` — cannon, op-challenger, kona-host. **Never** `git checkout` this clone |
 | op-geth | `v1.101702.2` | `~/src/fortel2/op-geth` |
-| op-reth | tag `op-reth/v2.9.0` (tag object `5eb85ebe…` → lightweight `op-reth/v2.9.0-rc.1` → `72fcf947…`) → reports `op-reth Version: 2.9.0` commit `72fcf9479ea7ee1105b823d23da8bf58ba58136d` | Clone `~/src/fortel2/optimism-op-reth-v2.9.0` (D-0173 pin for the Mac sequencer binary; Rust 1.99; the same clone holds op-node v1.20.2). `./bin/op-reth` serves it since the 2026-11-17 08:45 PT swap. Its datadir clone `op-reth.pre-v2.9.0` was deleted 2026-11-21 (D-0174); rollback is by binary only. The sequencer passes `--rpc.gascap=60000000` because v2.9.0 caps `eth_estimateGas` at it (default 50M; chain gas limit 60M). Rollback is repoint `bin/op-reth` at `~/src/fortel2/optimism-op-reth-v2.8.2` and run sleep/wake; T8 G1 proved v2.8.2 reopens a datadir v2.9.0 has opened. `~/src/fortel2/optimism-op-reth-v2.8.1` (datadir clone `$DATA_DIR/l2/op-reth.pre-v2.8.2`), `~/src/fortel2/optimism-op-reth-v2.8.0` (its datadir clone was deleted 2026-11-13, D-0171), `optimism-op-reth-v2.6.1` (the explicit `--proofs-history.storage-version=v2` flag keeps it on the v2 store), `optimism-op-reth-v2.6.0` (datadir clone `$DATA_DIR/l2/op-reth.pre-v2.6.1`), `optimism-op-reth-v2.5.0`, and `optimism-op-reth` (v2.3.3) stay. The Render replica runs the same v2.9.0 since fortel2-replica R-0034 (2026-11-19; the public read reports `op-reth/v2.9.0-72fcf947/x86_64-linux`). `./scripts/check-el-pins.sh` requires 2.9.0. |
+| op-reth | tag `op-reth/v2.10.0` (tag object `d5052544…` → `65e80332…`) → reports `op-reth Version: 2.10.0` commit `65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf` | **Since 2026-11-30 15:36 PT (D-0175): clone `~/src/fortel2/optimism-op-reth-v2.10.0`, a different commit from op-node v1.21.0. Rollback is repoint `bin/op-reth` at `~/src/fortel2/optimism-op-reth-v2.9.0/rust/target/release/op-reth` and sleep/wake; the datadir clone `$DATA_DIR/l2/op-reth.pre-v2.10.0` is the backstop. `./scripts/check-el-pins.sh` requires 2.10.0. The Render replica stays on v2.9.0 until fortel2-replica R-0036 deploys. The rest of this cell is the previous state.** Previously clone `~/src/fortel2/optimism-op-reth-v2.9.0` (D-0173 pin for the Mac sequencer binary; Rust 1.99; the same clone holds op-node v1.20.2). `./bin/op-reth` serves it since the 2026-11-17 08:45 PT swap. Its datadir clone `op-reth.pre-v2.9.0` was deleted 2026-11-21 (D-0174); rollback is by binary only. The sequencer passes `--rpc.gascap=60000000` because v2.9.0 caps `eth_estimateGas` at it (default 50M; chain gas limit 60M). Rollback is repoint `bin/op-reth` at `~/src/fortel2/optimism-op-reth-v2.8.2` and run sleep/wake; T8 G1 proved v2.8.2 reopens a datadir v2.9.0 has opened. `~/src/fortel2/optimism-op-reth-v2.8.1` (datadir clone `$DATA_DIR/l2/op-reth.pre-v2.8.2`), `~/src/fortel2/optimism-op-reth-v2.8.0` (its datadir clone was deleted 2026-11-13, D-0171), `optimism-op-reth-v2.6.1` (the explicit `--proofs-history.storage-version=v2` flag keeps it on the v2 store), `optimism-op-reth-v2.6.0` (datadir clone `$DATA_DIR/l2/op-reth.pre-v2.6.1`), `optimism-op-reth-v2.5.0`, and `optimism-op-reth` (v2.3.3) stay. The Render replica runs the same v2.9.0 since fortel2-replica R-0034 (2026-11-19; the public read reports `op-reth/v2.9.0-72fcf947/x86_64-linux`). `./scripts/check-el-pins.sh` requires 2.9.0. |
 | op-deployer | `0.7.1` (release binary) | `~/src/fortel2/bin/op-deployer` |
 | Rust | `1.94.1` in-tree (pinned by `rust/rust-toolchain.toml`; rustup default may differ) | `rustup` |
 | kona-host | `1.0.2` — Kona pre-image server for `cannon-kona` (D-0062) | `~/src/fortel2/bin/kona-host` |
@@ -186,7 +186,7 @@ python3 scripts/pipeline-snapshot.py -o /tmp/fortel2-health.json   # one-shot pi
 export PATH="$HOME/.foundry/bin:$PATH"
 cd contracts && forge test          # Guestbook unit + fuzz tests
 ./scripts/test-helpers.sh          # address / loopback / block-time / key-tripwire / viewer config / EL pin stubs
-./scripts/check-el-pins.sh         # Mini arm64: op-node v1.20.2 + op-reth Version 2.9.0 (commit 72fcf9479ea7ee1105b823d23da8bf58ba58136d), op-batcher v1.18.1 (commit f73158e5), op-proposer v1.17.0 (commit 0130abb2) (CI has no Mini binaries)
+./scripts/check-el-pins.sh         # Mini arm64: op-node v1.21.0 (commit 2ad37990) + op-reth Version 2.10.0 (commit 65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf), op-batcher v1.18.1 (commit f73158e5), op-proposer v1.17.1 (commit 5080a8cd) (CI has no Mini binaries)
 # Opt-in 852 op-reth sidecar (Task 2). Live Sepolia EL is FORTEL2_EL=reth (since 2026-09-02).
 # Local 901 still defaults geth (no 901 reth path). Task 5 already ran; there is no
 # geth rollback (Task 9 deleted the Render disk).
@@ -286,6 +286,15 @@ source "$HOME/.cargo/env"   # or open a new shell
 (cd ~/src/fortel2/optimism/rust && cargo build --release -p kona-host)
 ln -sfn ~/src/fortel2/optimism/rust/target/release/kona-host ~/src/fortel2/bin/kona-host
 
+# LIVE since 2026-11-30 (D-0175): op-reth v2.10.0, op-node v1.21.0 and op-proposer v1.17.1,
+# each in its own clone because the three tags peel to three different commits:
+#   ~/src/fortel2/optimism-op-reth-v2.10.0      op-reth/v2.10.0     65e80332  rust/target/release/op-reth
+#   ~/src/fortel2/optimism-op-node-v1.21.0      op-node/v1.21.0     2ad37990  op-node/bin/op-node
+#   ~/src/fortel2/optimism-op-proposer-v1.17.1  op-proposer/v1.17.1 5080a8cd  op-proposer/bin/op-proposer
+# Same recipe as below with those tags and paths; build Go with GOTOOLCHAIN=go1.26.11.
+# ./bin/op-reth, ./bin/op-node and ./bin/op-proposer point at those three paths.
+# The block below builds the previous pin, now the op-reth and op-node ROLLBACK binaries.
+#
 # op-reth + op-node — one clone at tag op-reth/v2.9.0 (D-0173). Tag object 5eb85ebe
 # points at lightweight tag op-reth/v2.9.0-rc.1, which points at commit 72fcf947.
 # op-node/v1.20.2 is the same commit. Do NOT `git checkout`
@@ -293,9 +302,9 @@ ln -sfn ~/src/fortel2/optimism/rust/target/release/kona-host ~/src/fortel2/bin/k
 # cannon, op-challenger, and kona-host. Do NOT `git checkout`
 # ~/src/fortel2/optimism-op-reth (v2.3.3), optimism-op-reth-v2.5.0,
 # optimism-op-reth-v2.6.0, optimism-op-reth-v2.6.1, optimism-op-reth-v2.8.0,
-# optimism-op-reth-v2.8.1, or optimism-op-reth-v2.8.2 (Mac rollback).
+# optimism-op-reth-v2.8.1, optimism-op-reth-v2.8.2, or optimism-op-reth-v2.9.0 (Mac rollback).
 # Unset CARGO_TARGET_DIR so the binary lands in this clone, not a sandbox cache.
-# Rollback: repoint the symlink at optimism-op-reth-v2.8.2 and run sleep/wake (D-0173).
+# Rollback from v2.10.0: repoint the symlinks at optimism-op-reth-v2.9.0 and run sleep/wake (D-0175).
 git clone --depth 1 --branch op-reth/v2.9.0 https://github.com/ethereum-optimism/optimism.git ~/src/fortel2/optimism-op-reth-v2.9.0
 cd ~/src/fortel2/optimism-op-reth-v2.9.0
 # op-node's --version comes from its own tag; without it the build reports untagged/rc.
@@ -329,7 +338,7 @@ git clone --depth 1 --branch op-batcher/v1.18.1 https://github.com/ethereum-opti
 ln -sfn ~/src/fortel2/optimism-op-batcher-v1.18.1/op-batcher/bin/op-batcher ~/src/fortel2/bin/op-batcher
 
 # This clone also holds op-node v1.20.1 (D-0165), now the op-node rollback binary;
-# the live op-node v1.20.2 is built in optimism-op-reth-v2.9.0 above (D-0173).
+# op-node v1.20.2 in optimism-op-reth-v2.9.0 above is the first rollback step (D-0175).
 ```
 
 ## Endpoints
