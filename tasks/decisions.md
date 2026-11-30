@@ -1849,6 +1849,38 @@ cd /Users/steveforte/fortel2-agents && FORTEL2_ENV=.env.sepolia ./scripts/stop-a
 - **Consequence:** op-reth rollback is repoint `bin/op-reth` at `~/src/fortel2/optimism-op-reth-v2.8.2` and sleep/wake. T8 G1 showed v2.8.2 reopens a datadir v2.9.0 has opened; if that ever fails there is no clone to fall back on. `op-reth.pre-v2.6.1` is the only datadir clone left. The disk is at 94% with 29 GiB free, down from 37 GiB on 2026-11-17.
 - Next free decision id is **D-0175**.
 
+### D-0175 — **op-reth v2.10.0 (`65e80332`), op-node v1.21.0 (`2ad37990`) and op-proposer v1.17.1 (`5080a8cd`) live on the Mac sequencer since 2026-11-30 15:36 PT (PIN-2.10, PR #301). op-node and op-reth no longer share a commit. No `lagoon_time`. Supersedes D-0172 for op-proposer.** Operator go 2026-11-30; planner review and swap.
+- **Context:** OP published op-node v1.21.0 and op-reth v2.10.0 on 2026-11-25. Peels: `op-node/v1.21.0` tag object 8ffe293a → `2ad37990e12cc9d023008aeab2c036427157efdd`; `op-reth/v2.10.0` tag object d5052544 → `65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf`, two commits behind op-node's (a go-ethereum bump and a CI workflow change). `op-proposer/v1.17.1` → `5080a8cd` (D-0172). op-batcher has no new release.
+- **Why it is not "required" here:** the releases are required for chains in the Lagoon schedule (OP Sepolia 2026-12-10). Chain 852 runs a custom `--rollup.config` / `--chain=$GENESIS` with forks through `jovian_time: 0` and is not in that schedule. `lagoon_time` was **not** added: op-node's `checkForkOrder` rejects `lagoon_time` without `karst_time`, and AGENTS.md forbids setting `karst_time`. The reason to upgrade is op-reth's fix for wrong historical proofs after an unwind (we run `--proofs-history` and restart nightly).
+- **Breaking changes checked:**
+  - `--rollup.l1-chain-config` files must drop `blobSchedule.osaka`. Only the local Anvil stack passes one; `config/l1-chain-config.json` now has `cancun` and `prague` only. Worker G3: v1.21.0 rejects the old file (`json: unknown field "osaka"`); v1.21.0 and v1.20.2 both parse the trimmed one.
+  - JSON-RPC successes must omit `"error"`. Planner check 2026-11-30: `L1_RPC_URL` and `L1_RPC_URL_RENDER` both return only `id`, `jsonrpc`, `result`.
+  - op-reth rejects `eth_getProof` with more than 1,024 storage keys. Worker G0: repo callers send zero or one.
+  - New op-reth `--rollup.block-time`: not passed. On chain 852 it logs `Unknown block time … fallback=2`, which matches our 2 s blocks.
+  - Both tags' `go.mod` say `toolchain go1.26.10`; the binaries are built with `GOTOOLCHAIN=go1.26.11`.
+- **op-proposer:** the operator chose to take v1.17.1 with this bump. D-0172's analysis stands (security fixes, none reachable here); the decision to skip is superseded.
+- **Worker gates (PIN-2.10, PR #301, on the Mini):** builds 453 s / 24 s / 14 s. G1 on a scratch copy of snapshot 811872: v2.9.0 → v2.10.0 → v2.9.0 on one datadir, block 811872 hash `0x5af991c9…` unchanged, proofs-history started at each step, **MAC-ROLLBACK-SAFE yes**. G2: new pair derived blocks 0–234, 235/235 matching live, 149 L1 origins, about 5,960 QuickNode credits (estimate; billing not measured). Three mutation probes each turned the suite red.
+- **Planner review (not re-running G1–G3):** `test-helpers.sh` 903/0 in a scratch clone (main 890/0); PASS-name diff +13, 6 renamed, 0 removed. Real binaries: new set exits 0; live set, old-node, old-reth and old-proposer mixes exit 1; stubs `v1.21.0-65e80332` and `v1.21.0-rc.4-2ad37990` exit 1. Own mutation (op-node pin set to the op-reth commit): 828/56, red. CI 7/7.
+- **Live swap (planner, operator go, 2026-11-30):**
+  1. Fast-forwarded `~/ForteL2` and `~/fortel2-agents` to `ed5f5ad`.
+  2. `dev-sleep.sh sleep` at 15:36:06 PT; nothing listening on 9545/9546/9547/9551.
+  3. `cp -c -R` to `$DATA_DIR/l2/op-reth.pre-v2.10.0` (1,044 files, same `mdbx.dat` size).
+  4. Repointed `bin/op-reth`, `bin/op-node` and `bin/op-proposer` in both checkouts to `optimism-op-reth-v2.10.0`, `optimism-op-node-v1.21.0` and `optimism-op-proposer-v1.17.1`. `check-el-pins.sh` exit 0.
+  5. `wake`; stack up at 15:36:54 PT. Outage 48 s.
+- **Verified after the swap:**
+  - Client `op-reth/v2.10.0-65e80332/aarch64-macos`; op-node reports `v1.21.0-`. Proofs-history RPC overrides installed at 15:36:28 PT.
+  - Sequencer sealing from 4324263, head age 0–1 s. Safe head dropped to finalized (4323525) on restart and passed the swap point (4324313) at 15:39:09 PT. First batch tx `0x1e53d6ca…` in L1 block 12246611, confirmed 15:39:12 PT.
+  - `eth_getProof` OK at head-10, -3,000 and -100,000. `eth_estimateGas` with 55M gas returns normally.
+  - Render replica (still v2.9.0 / v1.20.2) block hash and state root match at 4324250, 4324263, 4324270 and 4324313.
+  - No error lines in op-batcher or op-proposer after start. op-node: only the usual restart line ("Sequencer encountered reset signal"), also present on earlier wakes.
+  - **Unexplained:** op-reth v2.10.0 logs one `ERROR Unparsable size (ParseIntError { kind: Empty }) in header PosixHeader` at startup, just before "Launching node". Not present in the two previous rotated logs (v2.9.0). The node launched and serves normally. Cause not found.
+  - Not yet seen: the first proposal after the swap (interval 8 h).
+- **Rollback:** op-reth: repoint `bin/op-reth` at `~/src/fortel2/optimism-op-reth-v2.9.0/rust/target/release/op-reth` and sleep/wake; `op-reth.pre-v2.10.0` is the backstop. op-node: `~/src/fortel2/optimism-op-reth-v2.9.0/op-node/bin/op-node` (v1.20.2). op-proposer: `~/src/fortel2/optimism-op-proposer-v1.17.0/op-proposer/bin/op-proposer`. Any rollback leaves the pin check red until the pin is reverted.
+- **Consequence:**
+  - The Render replica stays on op-reth v2.9.0 / op-node v1.20.2 (R-0034) until fortel2-replica R-0036 lands and the operator decides its deploy under D-0152.
+  - Datadir clones on disk: `op-reth.pre-v2.10.0` (new; delete once v2.10.0 has run a week clean, on or after 2026-12-07) and `op-reth.pre-v2.6.1`. Free disk is 14 GiB after three new build trees.
+- Next free decision id is **D-0176**.
+
 ## Template
 
 ```
