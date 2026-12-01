@@ -139,7 +139,7 @@ Reference op-node / op-geth ──► optimism_syncStatus + eth_getBlockByNumber
 
 ## Tracked dependency advisories
 
-None tracked. **GO-2026-5932** (`x/crypto/openpgp` indirect) closed 2026-11-06 (D-0167); keep running `govulncheck ./…` on the `derivation/` module.
+One tracked and accepted: **GO-2026-6278** (`gorilla/websocket` v1.5.3 weak mask-key PRNG; only fix is an unreleased upstream commit; D-0177, 2026-11-30). It is the expected single `govulncheck` finding. **GO-2026-5932** (`x/crypto/openpgp` indirect) closed 2026-11-06 (D-0167); keep running `govulncheck ./…` on the `derivation/` module.
 
 ## Implementation notes (T4, 2026-08-04)
 
