@@ -91,7 +91,7 @@ sec1_scan() {
     sec1_address "$creator" || { echo "Unreadable creator at index $i ($game)" >&2; return 1; }
     sec1_equal "$creator" "$PROPOSER_ADDRESS" && continue
     local flag
-    flag="$(sec1_call "$registry" 'isGameBlacklisted(address)(bool)' "$game")" || flag=unreadable
+    flag="$(audit_block="${blacklist_block:-$audit_block}" sec1_call "$registry" 'isGameBlacklisted(address)(bool)' "$game")" || flag=unreadable
     if [[ "$flag" == true ]]; then
       echo "Neutralised game at index $i: $game"
     else
@@ -121,7 +121,7 @@ sec1_reconcile() {
 }
 
 sec1_switch() {
-  local execute=0 audit_block="" pinned_block="" pinned_count current impl args receipt_block
+  local execute=0 audit_block="" pinned_block="" blacklist_block="" pinned_count current impl args receipt_block
   case "$#:${1:-}" in
     0:) ;;
     1:--execute) execute=1 ;;
@@ -129,6 +129,12 @@ sec1_switch() {
       sec1_uint "$2" && sec1_uint "$3" || { echo "Expected decimal gameCount and block" >&2; return 2; }
       audit_block="$3"
       sec1_init
+      blacklist_block="$(cast block-number --rpc-url "$L1_RPC_URL")" || blacklist_block=""
+      if ! sec1_uint "$blacklist_block" || (( blacklist_block < audit_block )); then
+        echo "switch sent, reconciliation unverified: --reconcile-only $2 $3" >&2
+        return 1
+      fi
+      echo "Blacklist remediation checked at block=$blacklist_block"
       sec1_reconcile "$2" "$3"
       return ;;
     *) echo "Usage: $0 [--execute | --reconcile-only <from-gameCount> <to-block>] (target fixed at 5)" >&2; return 2 ;;

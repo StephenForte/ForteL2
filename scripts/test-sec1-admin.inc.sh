@@ -35,7 +35,7 @@ cast() {
   done
   case "$1" in
     chain-id) echo 11155111 ;;
-    block-number) echo 100 ;;
+    block-number) echo "${HEAD_BLOCK:-100}" ;;
     wallet) echo "$ADMIN_ADDRESS" ;;
     send) echo "$3" >> "$SEC1_TEST/sends"; echo '{"status":"0x1","blockNumber":"0x65"}' ;;
     call)
@@ -44,10 +44,10 @@ cast() {
         respectedGameType*) case "$scenario:$block" in wrong:*) echo 8;; done:*|*:101) echo 5;; *) echo 9;; esac ;;
         gameImpls*) [[ "$scenario" == no_impl ]] && printf '0x%040x\n' 0 || printf '0x%040x\n' 7 ;;
         gameArgs*) [[ "$scenario" == bad_args ]] && echo 0x || printf '%s%s\n' "$registry" "${PROPOSER_ADDRESS#0x}" ;;
-        gameCount*) case "$block:$scenario" in 101:read_error) return 1;; 101:late) echo 2;; *) echo 1;; esac ;;
+        gameCount*) case "$block:$scenario" in 101:read_error) return 1;; 101:late|101:remediated) echo 2;; *) echo 1;; esac ;;
         gameAtIndex*) printf '9\n100\n0x%040x\n' "$((6 + $4))" ;;
-        gameCreator*) case "$scenario:$2" in foreign:*|neutral:*|flag_error:*|late:*7) printf '0x%040x\n' 8;; *) echo "$PROPOSER_ADDRESS";; esac ;;
-        isGameBlacklisted*) case "$scenario" in neutral) echo true;; flag_error) return 1;; *) echo false;; esac ;;
+        gameCreator*) case "$scenario:$2" in foreign:*|neutral:*|flag_error:*|late:*7|remediated:*7) printf '0x%040x\n' 8;; *) echo "$PROPOSER_ADDRESS";; esac ;;
+        isGameBlacklisted*) case "$scenario:$block" in neutral:*|remediated:102) echo true;; flag_error:*) return 1;; *) echo false;; esac ;;
         isGameRegistered*) [[ "$scenario" == unknown ]] && echo false || echo true ;;
         *) return 1 ;;
       esac ;;
@@ -77,8 +77,9 @@ MOCK
       read_error) [[ "$out" == *"switch sent, reconciliation unverified: --reconcile-only 1 101"* ]] || return 1 ;;
     esac
   done
-  if CASE=late "$switch" --reconcile-only 1 101 >/dev/null 2>&1; then return 1; fi
-  "$switch" --reconcile-only 1 101 >/dev/null || return 1
+  if HEAD_BLOCK=102 CASE=late "$switch" --reconcile-only 1 101 >/dev/null 2>&1; then return 1; fi
+  out="$(HEAD_BLOCK=102 CASE=remediated "$switch" --reconcile-only 1 101)" || return 1
+  [[ "$out" == *"Neutralised game at index 1"* ]] || return 1
   [[ "$(wc -l < "$base/sends" | tr -d ' ')" == 2 ]]
 )
 assert_true "SEC-1 guardian guards, pinned audit, late registration and receipt read failure" sec1_admin_tests
