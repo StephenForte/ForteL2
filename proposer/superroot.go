@@ -18,12 +18,18 @@ const (
 	SuperRootVersionV1 byte = 0x01
 	// GameTypeSuperCannonKona is GameTypes.SUPER_CANNON_KONA in op-contracts v8.
 	// Its extraData is a super-root preimage and l2SequenceNumber() is an L2 timestamp.
-	GameTypeSuperCannonKona uint32 = 9
+	GameTypeSuperCannonKona   uint32 = 9
+	GameTypeSuperPermissioned uint32 = 5
 	// SuperRootOneChainLen is version ‖ uint64 timestamp ‖ uint256 chainId ‖ bytes32 outputRoot.
 	SuperRootOneChainLen = 73
 	// chainOutputLen is uint256 chainId ‖ bytes32 output root.
 	chainOutputLen = 64
 )
+
+// UsesSuperRoot reports whether a supported game encodes a super-root preimage.
+func UsesSuperRoot(gameType uint32) bool {
+	return gameType == GameTypeSuperCannonKona || gameType == GameTypeSuperPermissioned
+}
 
 // ChainOutput is one chain's output root inside a super-root preimage.
 type ChainOutput struct {

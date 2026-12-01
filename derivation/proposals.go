@@ -239,7 +239,7 @@ func EnumerateProposals(ctx context.Context, l1 *RPCClient, factory common.Addre
 			ExtraData: extra,
 			Status:    status,
 		}
-		if meta.gameType == proposer.GameTypeSuperCannonKona {
+		if proposer.UsesSuperRoot(meta.gameType) {
 			sr, err := proposer.DecodeSuperRoot(extra)
 			if err != nil {
 				return nil, fmt.Errorf("game %s (index %d) extraData: %w", meta.proxy, i, err)

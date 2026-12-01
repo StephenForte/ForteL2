@@ -3,10 +3,9 @@
 # on Sepolia L2 852. The filter reads AnchorStateRegistry.respectedGameType()
 # once per run (snapshot field respected_game_type); it does not hardcode 1 or 8.
 #
-# While respected is 8, selection is exact-match (today's run). After the U20
-# flip to 9, type-9 games are selected and type-8 games that were respected
-# when created (wasRespectedGameTypeWhenCreated) are still resolved and claimed.
-# Type 1 stays excluded. That extra read is only for type 8 while respected is 9.
+# Only proposer-created games can receive transactions. Type 5 resolves at
+# creation without bond accounting. Under respected 5, older type 8 and 9 games
+# retain their recovery path when they were respected at creation.
 #
 # Automates the R-13 sequence per game, checking on-chain state before every
 # send so an interrupted run (the expected case — two mandatory waits) can be
@@ -309,7 +308,7 @@ def parse_max_txs():
     return n
 
 
-def decide_game(game, now, finality_delay, weth_delay, respected_game_type, init_bond=0):
+def decide_game(game, now, finality_delay, weth_delay, respected_game_type, init_bond=0, proposer=None):
     """Return disposition for one game. Never infers a claimCredit leg by call count.
 
     init_bond is the snapshot's initBonds(respected) value. Action returns
@@ -334,15 +333,20 @@ def decide_game(game, now, finality_delay, weth_delay, respected_game_type, init
             "actions": [],
             "ready_at": None,
         }
-    # Exact match is today's path (respected 8 selects only 8; respected 1
-    # selects only 1). respected 9 also keeps pre-flip type-8 games whose
-    # wasRespectedGameTypeWhenCreated flag is true. Type 1 is never that case.
-    legacy_type8 = (
-        respected_game_type == 9
-        and game_type == 8
-        and game.get("was_respected_when_created") is True
-    )
-    if game_type != respected_game_type and not legacy_type8:
+    creator = game.get("creator")
+    if not valid_creator(creator) or not valid_creator(proposer):
+        reason = "unreadable_game_creator"
+    elif creator.lower() != proposer.lower():
+        reason = "foreign_game_creator"
+    elif game_type == 5:
+        reason = "resolved_at_creation_no_credit"
+    else:
+        reason = None
+    if reason:
+        return {"index": idx, "selected": False, "disposition": "skip",
+                "reason": reason, "actions": [], "ready_at": None}
+    legacy = is_legacy_type(respected_game_type, game_type) and game.get("was_respected_when_created") is True
+    if game_type != respected_game_type and not legacy:
         return {
             "index": idx,
             "selected": False,
@@ -504,7 +508,7 @@ def decide_game(game, now, finality_delay, weth_delay, respected_game_type, init
 # claim_len!=1 path and must keep pinning until it reaches a finished
 # state. Do not add multi_claim here.
 WATERMARK_TERMINAL_REASONS = frozenset(
-    ("zero_credit", "challenger_wins", "not_respected_type")
+    ("zero_credit", "challenger_wins", "not_respected_type", "resolved_at_creation_no_credit", "foreign_game_creator")
 )
 
 
@@ -622,7 +626,7 @@ def remaining_wei(game, init_bond):
     if weth_amount > 0:
         return weth_amount
     if int(game.get("status", 0)) == 0:
-        return init_bond
+        return parse_uint(game.get("init_bond_wei", init_bond))
     return 0
 
 
@@ -668,7 +672,7 @@ def analyze(snapshot, max_games):
     decisions = []
     for game in examined:
         decisions.append(
-            (game, decide_game(game, now, finality_delay, weth_delay, respected, init_bond))
+            (game, decide_game(game, now, finality_delay, weth_delay, respected, init_bond, snapshot.get("recipient")))
         )
 
     candidates = [(g, d) for (g, d) in decisions if d["selected"]]
@@ -923,6 +927,16 @@ def fetch_snapshot(out_path, extra):
                 range(scan_from, game_count),
             ))
 
+    # A new zero-bond respected type does not change the collateral on legacy games.
+    if respected == 5:
+        old_bonds = {}
+        for game in games:
+            kind = game["game_type"]
+            if is_legacy_type(respected, kind) and game.get("was_respected_when_created"):
+                if kind not in old_bonds:
+                    old_bonds[kind] = parse_uint(cast_call(rpc, factory, "initBonds(uint32)(uint256)", kind)[0])
+                game["init_bond_wei"] = old_bonds[kind]
+
     snap = {
         "now": now,
         "mode": extra.get("mode", "dry-run"),
@@ -954,18 +968,20 @@ def fetch_snapshot(out_path, extra):
     return 0
 
 
-def per_game_l1_read_count(respected, game_type):
-    """cast_call count inside fetch_one_game.
+def valid_creator(value):
+    return (isinstance(value, str) and len(value) == 42 and value.startswith("0x")
+            and all(c in "0123456789abcdefABCDEF" for c in value[2:])
+            and int(value[2:], 16) != 0)
 
-    Base is 8: gameAtIndex, status, resolvedAt, credit, claimDataLen,
-    maxClockDuration, resolvedSubgames, withdrawals.
-    Type 8 while respected is 9 adds wasRespectedGameTypeWhenCreated.
-    Type 9 and every game while respected is 8 stay at 8.
-    """
-    n = 8
-    if respected == 9 and game_type == 8:
-        n += 1
-    return n
+
+def is_legacy_type(respected, game_type):
+    return (respected == 9 and game_type == 8) or (respected == 5 and game_type in (8, 9))
+
+
+def per_game_l1_read_count(respected, game_type):
+    if game_type == 5:
+        return 2  # Factory metadata and creator. No bond or clock on this implementation.
+    return 9 + int(is_legacy_type(respected, game_type))
 
 
 def fetch_one_game(rpc, factory, weth, recipient, index, respected=None):
@@ -973,6 +989,13 @@ def fetch_one_game(rpc, factory, weth, recipient, index, respected=None):
     game_type = parse_uint(meta[0])
     created_at = parse_uint(meta[1])
     address = parse_addr(meta[2])
+    try:
+        creator = cast_call(rpc, address, "gameCreator()(address)")[0]
+    except (SystemExit, IndexError):
+        creator = None
+    if game_type == 5:
+        return {"index": index, "address": address, "game_type": game_type,
+                "creator": creator, "created_at": created_at}
     status = parse_uint(cast_call(rpc, address, "status()(uint8)")[0])
     resolved_at = parse_uint(cast_call(rpc, address, "resolvedAt()(uint64)")[0])
     credit = parse_uint(cast_call(rpc, address, "credit(address)(uint256)", recipient)[0])
@@ -986,6 +1009,7 @@ def fetch_one_game(rpc, factory, weth, recipient, index, respected=None):
         "index": index,
         "address": address,
         "game_type": game_type,
+        "creator": creator,
         "created_at": created_at,
         "max_clock_duration": max_clock,
         "status": status,
@@ -996,8 +1020,8 @@ def fetch_one_game(rpc, factory, weth, recipient, index, respected=None):
         "weth_amount_wei": str(weth_amount),
         "weth_unlock_ts": weth_ts,
     }
-    # One extra L1 read, and only for a type-8 game after respected flipped to 9.
-    if respected == 9 and game_type == 8:
+    # Read the creation-time flag only for a legacy candidate.
+    if is_legacy_type(respected, game_type):
         was = parse_bool(
             cast_call(rpc, address, "wasRespectedGameTypeWhenCreated()(bool)")[0]
         )
@@ -1053,7 +1077,7 @@ def main(argv):
         # Snapshot type, not a per-game RPC. Empty/missing → skip missing_type.
         respected = parse_optional_type(os.environ.get("RESOLVE_GAMES_RESPECTED_TYPE"))
         init_bond = parse_uint(os.environ.get("RESOLVE_GAMES_INIT_BOND", 0))
-        dec = decide_game(game, now, finality, weth_delay, respected, init_bond)
+        dec = decide_game(game, now, finality, weth_delay, respected, init_bond, os.environ.get("RESOLVE_GAMES_RECIPIENT"))
         json.dump(dec, sys.stdout)
         sys.stdout.write("\n")
         raise SystemExit(0)
@@ -1300,6 +1324,7 @@ print("" if v is None else v)
   sent_n=0
   cost_sum=0
   init_bond="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("init_bond_wei",0))' "$snapshot_file")"
+  export RESOLVE_GAMES_RECIPIENT="$recipient"
   export RESOLVE_GAMES_FINALITY="$finality"
   export RESOLVE_GAMES_WETH_DELAY="$weth_delay"
   export RESOLVE_GAMES_RESPECTED_TYPE="$respected_type"
@@ -1371,9 +1396,8 @@ print("" if v is None else v)
         credit_now="$(printf '%s' "$game_json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("credit_wei","0"))')"
         if [[ "$credit_now" == "0" ]]; then
           bond_now="$(cast call "$game_addr" "claimData(uint256)(uint32,address,address,uint128,bytes32,uint128,uint128)" 0 --rpc-url "$L1_RPC_URL" | awk 'NR==4{print $1}')"
-          if [[ "$bond_now" == "0" ]]; then
-            expected_credit=0
-          fi
+          [[ "$bond_now" =~ ^[0-9]+$ ]] || { echo "Invalid root bond" >&2; return 1; }
+          expected_credit="$bond_now"
         fi
       fi
       confirm_leg_advanced "$game_file" "$leg" "$expected_credit"

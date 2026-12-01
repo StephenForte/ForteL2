@@ -3,7 +3,7 @@
 # Default: stock op-proposer. Optional US-054 demo: USE_CUSTOM_PROPOSER=1 + CONFIRM_CUSTOM_PROPOSER_SEPOLIA=1.
 #
 # PROPOSER_GAME_TYPE=8 (pre-U20 only): --rollup-rpc, no --superroot-rpcs. Unchanged argv.
-# PROPOSER_GAME_TYPE=9 (live since the U20 cutover): --superroot-rpcs
+# PROPOSER_GAME_TYPE=5 and 9 (9 live since the U20 cutover): --superroot-rpcs
 # set to the loopback op-node and no --rollup-rpc. op-proposer v1.17.0 accepts
 # the pair for type 9 (it is not in postInteropGameTypes) and would post an
 # output root as rootClaim; SuperFaultDisputeGame.initialize then reverts
@@ -41,6 +41,7 @@ if [[ -n "$_FORTEL2_ISOLATED_DATA_DIR" ]]; then
   echo "isolated PID_DIR=$PID_DIR"
 fi
 if [[ -n "$_FORTEL2_FORK_L1_RPC_URL" ]]; then
+  [[ "$_FORTEL2_FORK_L1_RPC_URL" =~ ^http://(127[.]0[.]0[.]1|localhost):[0-9]+/?$ ]] || { echo "Expected a loopback fork port" >&2; exit 1; }
   assert_loopback_url "$_FORTEL2_FORK_L1_RPC_URL" "FORTEL2_FORK_L1_RPC_URL"
   restore_caller_l1_rpc_url "$_FORTEL2_FORK_L1_RPC_URL"
 fi
@@ -193,10 +194,10 @@ start_proposer_with_retry() {
 # the custom branch stops whatever pidfile it sees, which on the live DATA_DIR
 # is the live proposer.
 refuse_custom_proposer_type9() {
-  if [[ "${USE_CUSTOM_PROPOSER:-0}" == "1" && "${PROPOSER_GAME_TYPE:-}" == "9" ]]; then
-    echo "ERROR: USE_CUSTOM_PROPOSER=1 cannot start PROPOSER_GAME_TYPE=9 (super-root)." >&2
-    echo "  Type 9 is ported in OPU-3b, not in this stock start script." >&2
-    echo "  Leave USE_CUSTOM_PROPOSER unset and set PROPOSER_GAME_TYPE=9 for stock op-proposer." >&2
+  if [[ "${USE_CUSTOM_PROPOSER:-0}" == "1" && "${PROPOSER_GAME_TYPE:-}" =~ ^(5|9)$ ]]; then
+    echo "ERROR: USE_CUSTOM_PROPOSER=1 cannot start PROPOSER_GAME_TYPE=$PROPOSER_GAME_TYPE (super-root)." >&2
+    echo "  OPU-3b is a separate demo. Use the stock proposer for super-root games." >&2
+    echo "  Leave USE_CUSTOM_PROPOSER unset and set PROPOSER_GAME_TYPE=$PROPOSER_GAME_TYPE for stock op-proposer." >&2
     return 1
   fi
 }
@@ -204,12 +205,12 @@ refuse_custom_proposer_type9() {
 # PROPOSER_ROLLUP_RPC is not a type-8 input. It exists so a type-9 start that
 # would also pass a rollup RPC fails closed. op-proposer v1.17.0 would accept it.
 refuse_type9_rollup_rpc() {
-  if [[ "${PROPOSER_GAME_TYPE:-}" != "9" ]]; then
+  if [[ ! "${PROPOSER_GAME_TYPE:-}" =~ ^(5|9)$ ]]; then
     return 0
   fi
   if [[ -n "${PROPOSER_ROLLUP_RPC:-}" ]]; then
-    echo "ERROR: PROPOSER_GAME_TYPE=9 refuses a rollup RPC (PROPOSER_ROLLUP_RPC is set)." >&2
-    echo "  Type 9 must start with --superroot-rpcs only. A rollup RPC posts an output root as rootClaim." >&2
+    echo "ERROR: PROPOSER_GAME_TYPE=$PROPOSER_GAME_TYPE refuses a rollup RPC (PROPOSER_ROLLUP_RPC is set)." >&2
+    echo "  Type $PROPOSER_GAME_TYPE must start with --superroot-rpcs only. A rollup RPC posts an output root as rootClaim." >&2
     return 1
   fi
 }
@@ -220,13 +221,13 @@ assert_game_impl_for_type9() {
   local factory="$1"
   local rpc="$2"
   local impl h
-  if [[ "${PROPOSER_GAME_TYPE:-}" != "9" ]]; then
+  if [[ ! "${PROPOSER_GAME_TYPE:-}" =~ ^(5|9)$ ]]; then
     return 0
   fi
-  impl="$(cast call "$factory" "gameImpls(uint32)(address)" 9 --rpc-url "$rpc" | awk 'NR==1{print $1}')"
+  impl="$(cast call "$factory" "gameImpls(uint32)(address)" "$PROPOSER_GAME_TYPE" --rpc-url "$rpc" | awk 'NR==1{print $1}')"
   h="$(printf '%s' "$impl" | tr '[:upper:]' '[:lower:]')"
-  if [[ -z "$h" || "$h" == "0x" || "$h" =~ ^0x0+$ ]]; then
-    echo "ERROR: refusing PROPOSER_GAME_TYPE=9: DisputeGameFactory.gameImpls(9) is the zero address (U20 has not registered type 9)." >&2
+  if [[ ! "$h" =~ ^0x[0-9a-f]{40}$ || "$h" =~ ^0x0+$ ]]; then
+    echo "ERROR: refusing PROPOSER_GAME_TYPE=$PROPOSER_GAME_TYPE: DisputeGameFactory.gameImpls($PROPOSER_GAME_TYPE) is the zero address." >&2
     return 1
   fi
 }
@@ -235,7 +236,7 @@ assert_game_impl_for_type9() {
 # --rollup-rpc for --superroot-rpcs and changes nothing else.
 build_stock_proposer_cmd() {
   local factory="$1"
-  if [[ "${PROPOSER_GAME_TYPE}" == "9" ]]; then
+  if [[ "${PROPOSER_GAME_TYPE}" =~ ^(5|9)$ ]]; then
     proposer_cmd=(
       op-proposer
       --l1-eth-rpc="$L1_RPC_URL"

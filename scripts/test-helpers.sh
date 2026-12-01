@@ -88,6 +88,14 @@ trap 'exit 143' TERM
 _TEST_HELPER_ISOLATED="$(mktemp -d "${TMPDIR:-/tmp}/th-helpers.XXXXXX")"
 export TMPDIR="${_TEST_HELPER_ISOLATED}/"
 register_tmp "$_TEST_HELPER_ISOLATED"
+# Existing alert scenarios use an empty factory. Only mock-directory runs consume this RPC fixture.
+export ALERT_WATCH_FOREIGN_RPC_FIXTURE="$TMPDIR/foreign-game-empty.json"
+python3 - "$ALERT_WATCH_FOREIGN_RPC_FIXTURE" <<'PYFIX'
+import json, sys
+addresses = ["0x%040x" % n for n in (1, 2, 3)]
+with open(sys.argv[1], "w") as f:
+    json.dump({"addresses": addresses, "calls": {addresses[0]: {"0x4d1975b4": "0x" + "0"*64}}}, f)
+PYFIX
 
 
 # Wei-safe unsigned compare (deposit poll must require increase, not inequality).
@@ -3632,11 +3640,11 @@ cat >"$RG_FIXTURE_DIR/games.json" <<'EOF'
   "finality_delay": 1800,
   "weth_delay": 3600,
   "init_bond_wei": "80000000000000000",
-  "respected_game_type": 1,
+  "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 1,
   "games": [
     {
       "index": 0,
-      "game_type": 1,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 1,
       "address": "0x0000000000000000000000000000000000000001",
       "created_at": 980000,
       "max_clock_duration": 7200,
@@ -3649,7 +3657,7 @@ cat >"$RG_FIXTURE_DIR/games.json" <<'EOF'
     },
     {
       "index": 1,
-      "game_type": 1,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 1,
       "address": "0x0000000000000000000000000000000000000002",
       "created_at": 990000,
       "max_clock_duration": 7200,
@@ -3662,7 +3670,7 @@ cat >"$RG_FIXTURE_DIR/games.json" <<'EOF'
     },
     {
       "index": 2,
-      "game_type": 1,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 1,
       "address": "0x0000000000000000000000000000000000000003",
       "created_at": 980000,
       "max_clock_duration": 7200,
@@ -3675,7 +3683,7 @@ cat >"$RG_FIXTURE_DIR/games.json" <<'EOF'
     },
     {
       "index": 3,
-      "game_type": 1,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 1,
       "address": "0x0000000000000000000000000000000000000004",
       "created_at": 980000,
       "max_clock_duration": 7200,
@@ -3688,7 +3696,7 @@ cat >"$RG_FIXTURE_DIR/games.json" <<'EOF'
     },
     {
       "index": 4,
-      "game_type": 1,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 1,
       "address": "0x0000000000000000000000000000000000000005",
       "created_at": 999000,
       "max_clock_duration": 7200,
@@ -3701,7 +3709,7 @@ cat >"$RG_FIXTURE_DIR/games.json" <<'EOF'
     },
     {
       "index": 5,
-      "game_type": 1,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 1,
       "address": "0x0000000000000000000000000000000000000006",
       "created_at": 990000,
       "max_clock_duration": 7200,
@@ -3714,7 +3722,7 @@ cat >"$RG_FIXTURE_DIR/games.json" <<'EOF'
     },
     {
       "index": 6,
-      "game_type": 1,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 1,
       "address": "0x0000000000000000000000000000000000000007",
       "created_at": 990000,
       "max_clock_duration": 7200,
@@ -3727,7 +3735,7 @@ cat >"$RG_FIXTURE_DIR/games.json" <<'EOF'
     },
     {
       "index": 7,
-      "game_type": 1,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 1,
       "address": "0x0000000000000000000000000000000000000008",
       "created_at": 990000,
       "max_clock_duration": 7200,
@@ -3847,11 +3855,11 @@ cat >"$RG_FIXTURE_DIR/type8.json" <<'EOF'
   "finality_delay": 1800,
   "weth_delay": 3600,
   "init_bond_wei": "80000000000000000",
-  "respected_game_type": 8,
+  "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 8,
   "games": [
     {
       "index": 1,
-      "game_type": 8,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 8,
       "address": "0x0000000000000000000000000000000000000008",
       "created_at": 990000,
       "max_clock_duration": 7200,
@@ -3864,7 +3872,7 @@ cat >"$RG_FIXTURE_DIR/type8.json" <<'EOF'
     },
     {
       "index": 2,
-      "game_type": 1,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 1,
       "address": "0x0000000000000000000000000000000000000002",
       "created_at": 990000,
       "max_clock_duration": 7200,
@@ -3904,11 +3912,11 @@ cat >"$RG_FIXTURE_DIR/already-claim.json" <<'EOF'
   "finality_delay": 1800,
   "weth_delay": 3600,
   "init_bond_wei": "80000000000000000",
-  "respected_game_type": 1,
+  "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 1,
   "games": [
     {
       "index": 1,
-      "game_type": 1,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 1,
       "address": "0x0000000000000000000000000000000000000002",
       "created_at": 990000,
       "max_clock_duration": 7200,
@@ -3946,46 +3954,46 @@ cat >"$RG_FIXTURE_DIR/wm.json" <<'EOF'
   "finality_delay": 1800,
   "weth_delay": 3600,
   "init_bond_wei": "80000000000000000",
-  "respected_game_type": 1,
+  "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 1,
   "game_count": 8,
   "games": [
     {
-      "index": 0, "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 0, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 990000, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 992000
     },
     {
-      "index": 1, "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 1, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 990000, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     },
     {
-      "index": 2, "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 2, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 990000, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     },
     {
-      "index": 3, "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 3, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 990000, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     },
     {
-      "index": 4, "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 4, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 999900, "credit_wei": "80000000000000000",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     },
     {
-      "index": 5, "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 5, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 990000, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     },
     {
-      "index": 6, "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 6, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 990000, "credit_wei": "80000000000000000",
       "claim_data_len": 1, "weth_amount_wei": "80000000000000000", "weth_unlock_ts": 999000
     },
     {
-      "index": 7, "game_type": 1, "created_at": 999000, "max_clock_duration": 7200,
+      "index": 7, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 999000, "max_clock_duration": 7200,
       "status": 0, "resolved_at": 0, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     }
@@ -4077,26 +4085,26 @@ cat >"$RG_FIXTURE_DIR/wm-delay.json" <<'EOF'
   "finality_delay": 1800,
   "weth_delay": 3600,
   "init_bond_wei": "80000000000000000",
-  "respected_game_type": 1,
+  "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 1,
   "game_count": 4,
   "games": [
     {
-      "index": 0, "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 0, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 990000, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     },
     {
-      "index": 1, "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 1, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 990000, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     },
     {
-      "index": 2, "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 2, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 990000, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     },
     {
-      "index": 3, "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 3, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 990000, "credit_wei": "80000000000000000",
       "claim_data_len": 1, "weth_amount_wei": "80000000000000000", "weth_unlock_ts": 999000
     }
@@ -4216,7 +4224,7 @@ def addr(i):
 def game69(idx):
     return {
         "index": idx,
-        "game_type": 8,
+        "creator": "0x0000000000000000000000000000000000000001", "game_type": 8,
         "address": addr(idx),
         "created_at": 980000,
         "max_clock_duration": 7200,
@@ -4232,7 +4240,7 @@ def game69(idx):
 def drained(idx):
     return {
         "index": idx,
-        "game_type": 8,
+        "creator": "0x0000000000000000000000000000000000000001", "game_type": 8,
         "address": addr(idx),
         "created_at": 980000,
         "max_clock_duration": 7200,
@@ -4247,7 +4255,7 @@ def drained(idx):
 def pending(idx):
     return {
         "index": idx,
-        "game_type": 8,
+        "creator": "0x0000000000000000000000000000000000000001", "game_type": 8,
         "address": addr(idx),
         "created_at": 999000,
         "max_clock_duration": 7200,
@@ -4274,7 +4282,7 @@ def snap(games, path, game_count=None):
         "finality_delay": 1800,
         "weth_delay": 3600,
         "init_bond_wei": "80000000000000000",
-        "respected_game_type": 8,
+        "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 8,
         "game_count": game_count if game_count is not None else len(games),
         "games": games,
     }
@@ -5116,6 +5124,18 @@ if ! grep -E 'launchctl[[:space:]]+(bootout|bootstrap|kickstart)' "$AW_CHECK" \
   echo "PASS alert-watch is launchctl-print-only; alerts plist uses calendar + Library/Logs"
 else
   echo "FAIL alert-watch/plist must be read-only launchctl, StartCalendarInterval, ~/Library/Logs" >&2
+  fail=1
+fi
+
+aw_reset_mock
+aw_touch_logs
+aw_write_json FAIL "$AW_REASON"
+rm -f "$AW_FIX/state.json"
+AW_OUT="$(aw_run L2_CHAIN_ID=852 ALERT_WATCH_FOREIGN_RPC_FIXTURE="$AW_FIX/absent" RESEND_API_TOKEN="$AW_TOKEN" "$AW_CHECK" 2>&1)" && AW_EC=0 || AW_EC=$?
+if [[ "$AW_EC" == 0 && "$AW_OUT" == *"condition funding-fail"* && "$AW_OUT" == *"condition foreign-game-creator"* ]] && grep -q 'Cannot verify game creators' "$AW_MOCK/osascript.argv"; then
+  echo "PASS SEC-1 creator probe error leaves funding alerts operational"
+else
+  echo "FAIL SEC-1 creator probe error must report cannot verify and retain funding-fail" >&2
   fail=1
 fi
 
@@ -9750,11 +9770,11 @@ cat >"$RG_RT_FIX/match.json" <<'EOF'
   "finality_delay": 1800,
   "weth_delay": 3600,
   "init_bond_wei": "80000000000000000",
-  "respected_game_type": 8,
+  "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 8,
   "games": [
     {
       "index": 1,
-      "game_type": 8,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 8,
       "address": "0x0000000000000000000000000000000000000008",
       "created_at": 990000,
       "max_clock_duration": 7200,
@@ -9767,7 +9787,7 @@ cat >"$RG_RT_FIX/match.json" <<'EOF'
     },
     {
       "index": 2,
-      "game_type": 1,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 1,
       "address": "0x0000000000000000000000000000000000000001",
       "created_at": 990000,
       "max_clock_duration": 7200,
@@ -9802,7 +9822,7 @@ cat >"$RG_RT_FIX/missing-game-type.json" <<'EOF'
   "mode": "dry-run",
   "finality_delay": 1800,
   "weth_delay": 3600,
-  "respected_game_type": 8,
+  "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 8,
   "games": [
     {
       "index": 1,
@@ -9840,7 +9860,7 @@ cat >"$RG_RT_FIX/missing-respected.json" <<'EOF'
   "games": [
     {
       "index": 1,
-      "game_type": 8,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 8,
       "address": "0x0000000000000000000000000000000000000008",
       "created_at": 990000,
       "max_clock_duration": 7200,
@@ -9872,11 +9892,11 @@ cat >"$RG_RT_FIX/bad-type.json" <<'EOF'
   "mode": "dry-run",
   "finality_delay": 1800,
   "weth_delay": 3600,
-  "respected_game_type": 8,
+  "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 8,
   "games": [
     {
       "index": 1,
-      "game_type": "nope",
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": "nope",
       "address": "0x0000000000000000000000000000000000000008",
       "created_at": 990000,
       "max_clock_duration": 7200,
@@ -9908,25 +9928,25 @@ cat >"$RG_RT_FIX/cap.json" <<'EOF'
   "mode": "dry-run",
   "finality_delay": 1800,
   "weth_delay": 3600,
-  "respected_game_type": 8,
+  "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 8,
   "games": [
     {
-      "index": 1, "game_type": 8, "created_at": 990000, "max_clock_duration": 7200,
+      "index": 1, "creator": "0x0000000000000000000000000000000000000001", "game_type": 8, "created_at": 990000, "max_clock_duration": 7200,
       "status": 0, "resolved_at": 0, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     },
     {
-      "index": 2, "game_type": 8, "created_at": 990000, "max_clock_duration": 7200,
+      "index": 2, "creator": "0x0000000000000000000000000000000000000001", "game_type": 8, "created_at": 990000, "max_clock_duration": 7200,
       "status": 0, "resolved_at": 0, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     },
     {
-      "index": 3, "game_type": 8, "created_at": 990000, "max_clock_duration": 7200,
+      "index": 3, "creator": "0x0000000000000000000000000000000000000001", "game_type": 8, "created_at": 990000, "max_clock_duration": 7200,
       "status": 0, "resolved_at": 0, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     },
     {
-      "index": 4, "game_type": 8, "created_at": 990000, "max_clock_duration": 7200,
+      "index": 4, "creator": "0x0000000000000000000000000000000000000001", "game_type": 8, "created_at": 990000, "max_clock_duration": 7200,
       "status": 0, "resolved_at": 0, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     }
@@ -9989,16 +10009,16 @@ cat >"$RG_RT_FIX/wm-type.json" <<'EOF'
   "mode": "dry-run",
   "finality_delay": 1800,
   "weth_delay": 3600,
-  "respected_game_type": 8,
+  "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 8,
   "game_count": 2,
   "games": [
     {
-      "index": 0, "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 0, "creator": "0x0000000000000000000000000000000000000001", "game_type": 1, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 990000, "credit_wei": "0",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     },
     {
-      "index": 1, "game_type": 8, "created_at": 980000, "max_clock_duration": 7200,
+      "index": 1, "creator": "0x0000000000000000000000000000000000000001", "game_type": 8, "created_at": 980000, "max_clock_duration": 7200,
       "status": 2, "resolved_at": 999900, "credit_wei": "80000000000000000",
       "claim_data_len": 1, "weth_amount_wei": "0", "weth_unlock_ts": 0
     }
@@ -10082,7 +10102,7 @@ out_dir = sys.argv[1]
 def game(idx, status, credit, resolved_sub, resolved_at=0):
     return {
         "index": idx,
-        "game_type": 8,
+        "creator": "0x0000000000000000000000000000000000000001", "game_type": 8,
         "address": "0x00000000000000000000000000000000000000%02x" % idx,
         "created_at": 990000,
         "max_clock_duration": 7200,
@@ -10103,7 +10123,7 @@ def snap(path, n_games, init_bond):
         "finality_delay": 1800,
         "weth_delay": 3600,
         "init_bond_wei": str(init_bond),
-        "respected_game_type": 8,
+        "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 8,
         "games": games,
     }
     with open(path, "w", encoding="utf-8") as f:
@@ -14859,12 +14879,15 @@ else
   fail=1
 fi
 
+source "$SCRIPT_DIR/test-sec1.inc.sh"
+source "$SCRIPT_DIR/test-sec1-admin.inc.sh"
+
 OPU3A_READS_88="$("$OPU3A_RES" --read-count 8 8)"
 OPU3A_READS_98="$("$OPU3A_RES" --read-count 9 8)"
 OPU3A_READS_99="$("$OPU3A_RES" --read-count 9 9)"
 OPU3A_READS_91="$("$OPU3A_RES" --read-count 9 1)"
-if [[ "$OPU3A_READS_88" == "8" && "$OPU3A_READS_98" == "9" && "$OPU3A_READS_99" == "8" && "$OPU3A_READS_91" == "8" ]]; then
-  echo "PASS OPU-3a resolver read count is 8, plus one only for type 8 while respected is 9"
+if [[ "$OPU3A_READS_88" == "9" && "$OPU3A_READS_98" == "10" && "$OPU3A_READS_99" == "9" && "$OPU3A_READS_91" == "9" ]]; then
+  echo "PASS OPU-3a resolver read count is 9, plus one only for type 8 while respected is 9"
 else
   echo "FAIL OPU-3a resolver read counts got respected8/type8=$OPU3A_READS_88 respected9/type8=$OPU3A_READS_98 respected9/type9=$OPU3A_READS_99 respected9/type1=$OPU3A_READS_91" >&2
   fail=1
@@ -14903,19 +14926,19 @@ def run(respected, game_type):
     return game, list(calls)
 
 game, seen = run(9, 8)
-if len(seen) != 9 or not any(s.startswith("wasRespected") for s in seen) or game.get("was_respected_when_created") is not True:
+if len(seen) != 10 or seen.count("gameCreator()(address)") != 1 or not any(s.startswith("wasRespected") for s in seen) or game.get("was_respected_when_created") is not True:
     print("FAIL OPU-3a type 8 while respected is 9 must add one wasRespected read", file=sys.stderr)
     sys.exit(1)
 _, seen = run(9, 9)
-if len(seen) != 8 or any(s.startswith("wasRespected") for s in seen):
-    print("FAIL OPU-3a type 9 must stay at 8 L1 reads", file=sys.stderr)
+if len(seen) != 9 or seen.count("gameCreator()(address)") != 1 or any(s.startswith("wasRespected") for s in seen):
+    print("FAIL OPU-3a type 9 must stay at 9 L1 reads", file=sys.stderr)
     sys.exit(1)
 _, seen = run(8, 8)
-if len(seen) != 8 or any(s.startswith("wasRespected") for s in seen):
-    print("FAIL OPU-3a respected 8 must stay at 8 L1 reads", file=sys.stderr)
+if len(seen) != 9 or seen.count("gameCreator()(address)") != 1 or any(s.startswith("wasRespected") for s in seen):
+    print("FAIL OPU-3a respected 8 must stay at 9 L1 reads", file=sys.stderr)
     sys.exit(1)
 _, seen = run(9, 1)
-if len(seen) != 8 or any(s.startswith("wasRespected") for s in seen):
+if len(seen) != 9 or seen.count("gameCreator()(address)") != 1 or any(s.startswith("wasRespected") for s in seen):
     print("FAIL OPU-3a type 1 must not take the legacy read", file=sys.stderr)
     sys.exit(1)
 print("PASS OPU-3a fetch_one_game read count matches the type-9 guard")
@@ -14928,11 +14951,11 @@ cat > "$OPU3A_FIX/respected9.json" <<'EOF'
   "finality_delay": 1800,
   "weth_delay": 3600,
   "init_bond_wei": "1000000000000000",
-  "respected_game_type": 9,
+  "recipient": "0x0000000000000000000000000000000000000001", "respected_game_type": 9,
   "games": [
     {
       "index": 1,
-      "game_type": 8,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 8,
       "was_respected_when_created": true,
       "address": "0x0000000000000000000000000000000000000008",
       "created_at": 990000,
@@ -14946,7 +14969,7 @@ cat > "$OPU3A_FIX/respected9.json" <<'EOF'
     },
     {
       "index": 2,
-      "game_type": 8,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 8,
       "was_respected_when_created": false,
       "address": "0x0000000000000000000000000000000000000009",
       "created_at": 990000,
@@ -14960,7 +14983,7 @@ cat > "$OPU3A_FIX/respected9.json" <<'EOF'
     },
     {
       "index": 3,
-      "game_type": 1,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 1,
       "was_respected_when_created": true,
       "address": "0x0000000000000000000000000000000000000001",
       "created_at": 990000,
@@ -14974,7 +14997,7 @@ cat > "$OPU3A_FIX/respected9.json" <<'EOF'
     },
     {
       "index": 4,
-      "game_type": 9,
+      "creator": "0x0000000000000000000000000000000000000001", "game_type": 9,
       "address": "0x000000000000000000000000000000000000000a",
       "created_at": 990000,
       "max_clock_duration": 7200,

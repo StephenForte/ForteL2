@@ -20,7 +20,7 @@ import {
   stampArtifactChainIds,
   scanNewestCoveringGame,
   cachedCoveringGame,
-  SUPER_ROOT_GAME_TYPE,
+  isSuperRootGameType,
   classifyProveReadiness,
   classifyFinalizeReadiness,
   dryRunExitCode,
@@ -84,7 +84,7 @@ async function readRespectedGameType() {
 }
 
 /**
- * Type 9: timestamp >= the withdrawal block's timestamp. The proof is built
+ * Types 5 and 9: timestamp >= the withdrawal block's timestamp. The proof is built
  * at the L2 block for that timestamp (usesSuperRoots). Any other respected
  * type uses the strict-greater block comparison viem getGame uses.
  * A repeated poll with the same gameCount reuses the previous result.
@@ -103,7 +103,7 @@ async function findCoveringGame(receipt) {
   if (cached !== undefined) {
     if (cached == null) {
       const err = new Error(
-        respected === SUPER_ROOT_GAME_TYPE
+        isSuperRootGameType(respected)
           ? 'no type-9 game covers the withdrawal timestamp'
           : 'no dispute game covers the withdrawal block',
       )
@@ -113,7 +113,7 @@ async function findCoveringGame(receipt) {
     return cached
   }
   let covers
-  if (respected === SUPER_ROOT_GAME_TYPE) {
+  if (isSuperRootGameType(respected)) {
     const block = await getBlock(publicL2, { blockNumber: receipt.blockNumber })
     const target = BigInt(block.timestamp)
     covers = (sequence) => BigInt(sequence) >= target
@@ -144,7 +144,7 @@ async function findCoveringGame(receipt) {
   coveringCache = { count: count.toString(), respected, game: found.game }
   if (!found.game) {
     const err = new Error(
-      respected === SUPER_ROOT_GAME_TYPE
+      isSuperRootGameType(respected)
         ? 'no type-9 game covers the withdrawal timestamp'
         : 'no dispute game covers the withdrawal block',
     )
