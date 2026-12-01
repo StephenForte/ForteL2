@@ -1879,6 +1879,7 @@ cd /Users/steveforte/fortel2-agents && FORTEL2_ENV=.env.sepolia ./scripts/stop-a
 - **Consequence:**
   - The Render replica stays on op-reth v2.9.0 / op-node v1.20.2 (R-0034) until fortel2-replica R-0036 lands and the operator decides its deploy under D-0152.
   - Datadir clones on disk: `op-reth.pre-v2.10.0` (new; delete once v2.10.0 has run a week clean, on or after 2026-12-07) and `op-reth.pre-v2.6.1`. Free disk is 14 GiB after three new build trees.
+- **Update 2026-11-30, replica:** fortel2-replica PR #100 (R-0036) merged at `f23c313e` and the operator ran Manual Deploy with the canary waived. Planner checks through the public read: `op-reth/v2.10.0-65e80332/x86_64-linux` at 15:54 PT; hash and state root match the sequencer at 811872, 4324263, 4324623 and 4324673; head advanced to 4324853 at 15:57:09 PT with a matching hash, head age 35 s. Render boot log not read. This replaces the first Consequence bullet above.
 - Next free decision id is **D-0176**.
 
 ## Template
