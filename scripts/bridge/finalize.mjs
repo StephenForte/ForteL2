@@ -136,14 +136,16 @@ async function readGameFields() {
   } catch {
     createdAt = 0n
   }
-  try {
-    maxClock = await readContract(publicL1, {
-      address: gameProxy,
-      abi: disputeGameAbi,
-      functionName: 'maxClockDuration',
-    })
-  } catch {
-    maxClock = 0n
+  if (Number(status) === GAME_IN_PROGRESS) {
+    try {
+      maxClock = await readContract(publicL1, {
+        address: gameProxy,
+        abi: disputeGameAbi,
+        functionName: 'maxClockDuration',
+      })
+    } catch {
+      maxClock = 0n
+    }
   }
   return { status, resolvedAt, createdAt, maxClock }
 }

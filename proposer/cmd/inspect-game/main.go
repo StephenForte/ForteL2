@@ -97,7 +97,7 @@ func main() {
 	fmt.Printf("rootClaim=%s\n", g.RootClaim.Hex())
 	fmt.Printf("extraData=0x%s\n", hex.EncodeToString(g.ExtraData))
 	fmt.Printf("l2SequenceNumber=%d\n", g.L2Sequence)
-	if g.GameType == proposer.GameTypeSuperCannonKona || g.FactoryGameType == proposer.GameTypeSuperCannonKona {
+	if proposer.UsesSuperRoot(g.GameType) || proposer.UsesSuperRoot(g.FactoryGameType) {
 		if err := printSuperRootGame(ctx, client, g); err != nil {
 			fmt.Fprintf(os.Stderr, "super root: %v\n", err)
 			os.Exit(1)
@@ -114,7 +114,7 @@ func main() {
 func printSuperRootGame(ctx context.Context, client *ethclient.Client, g proposer.InspectedGame) error {
 	sr, err := proposer.DecodeSuperRoot(g.ExtraData)
 	if err != nil {
-		return fmt.Errorf("type %d extraData: %w", proposer.GameTypeSuperCannonKona, err)
+		return fmt.Errorf("type %d extraData: %w", g.GameType, err)
 	}
 	fmt.Printf("timestamp=%d\n", sr.Timestamp)
 	if g.L2Sequence != sr.Timestamp {

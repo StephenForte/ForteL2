@@ -28,6 +28,10 @@ export const FORK_L1_CHAIN_ID = 900852
 /** SuperFaultDisputeGame / SuperCannonKona. l2SequenceNumber is an L2 timestamp. */
 export const SUPER_ROOT_GAME_TYPE = 9
 
+export function isSuperRootGameType(gameType) {
+  return [5, SUPER_ROOT_GAME_TYPE].includes(Number(gameType))
+}
+
 /** GameStatus: 0=IN_PROGRESS, 1=CHALLENGER_WINS, 2=DEFENDER_WINS */
 export const GAME_IN_PROGRESS = 0
 export const GAME_CHALLENGER_WINS = 1
@@ -219,13 +223,13 @@ export function readRollupBlockParams(rollup) {
 
 /**
  * Pick a game that covers the withdrawal.
- * Type 9 compares l2SequenceNumber (a timestamp) to the withdrawal block's
+ * Types 5 and 9 compare l2SequenceNumber (a timestamp) to the withdrawal block's
  * timestamp. Any other type compares l2SequenceNumber to the L2 block number.
  * Newest-first lists: the first covering game is the latest.
  */
 export function selectCoveringGame(games, { gameType, withdrawalBlock, withdrawalTimestamp }) {
   const want = Number(gameType)
-  const superGame = want === SUPER_ROOT_GAME_TYPE
+  const superGame = isSuperRootGameType(want)
   const target = superGame ? BigInt(withdrawalTimestamp) : BigInt(withdrawalBlock)
   const covering = (games || []).filter((game) => {
     if (game?.gameType != null && Number(game.gameType) !== want) return false
@@ -266,7 +270,7 @@ export async function scanNewestCoveringGame({
           index,
           gameType: want,
           l2BlockNumber: sequence,
-          usesSuperRoots: want === SUPER_ROOT_GAME_TYPE,
+          usesSuperRoots: isSuperRootGameType(want),
         },
         examined,
         count,
@@ -288,10 +292,10 @@ export function cachedCoveringGame(cache, { count, respected }) {
   return cache.game ?? null
 }
 
-/** Block the output-root proof is built at. Type 9 converts the timestamp. */
+/** Block the output-root proof is built at. Types 5 and 9 convert the timestamp. */
 export function proofBlockForGame(game, { genesisTime, blockTime }) {
   const superGame =
-    game?.usesSuperRoots === true || Number(game?.gameType) === SUPER_ROOT_GAME_TYPE
+    game?.usesSuperRoots === true || isSuperRootGameType(game?.gameType)
   if (superGame) {
     return l2BlockForTimestamp(game.l2BlockNumber, genesisTime, blockTime)
   }

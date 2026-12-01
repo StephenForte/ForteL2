@@ -51,7 +51,7 @@ PROPOSER_VERDICT_UNKNOWN = "unknown"
 PROPOSER_OVERDUE_GRACE_SECS = 2 * 3600
 
 # SuperFaultDisputeGame. l2SequenceNumber is an L2 timestamp, not a block.
-SUPER_ROOT_GAME_TYPE = 9
+SUPER_ROOT_GAME_TYPES = {5, 9}
 # l2BlockNumber() / l2SequenceNumber()
 _L2_BLOCK_NUMBER_SELECTOR = "0x8b85902b"
 _L2_SEQUENCE_NUMBER_SELECTOR = "0x99735e32"
@@ -415,7 +415,7 @@ def awake_seconds_between(lo: float, hi: float) -> float:
 
 def proposer_sequence_kind(game_type: int) -> str:
     """Type 9 is a timestamp. Every other type is a block number."""
-    if int(game_type) == SUPER_ROOT_GAME_TYPE:
+    if int(game_type) in SUPER_ROOT_GAME_TYPES:
         return "timestamp"
     return "block"
 
@@ -632,7 +632,7 @@ def snapshot_proposer(l1_url: str, factory: str, interval_raw: str = "8h") -> di
         "proxy": proxy,
     }
     # Additive. timestamp above stays the L1 createdAt used by the verdict.
-    # sequence_number is the game's l2 sequence: a block number, or for type 9
+    # sequence_number is the game's l2 sequence: a block number, or for super-root games
     # an L2 timestamp. A failed read leaves both new fields null.
     out["latest"].update(read_proposer_sequence(l1_url, proxy, game_type))
     out["verdict"] = proposer_verdict(count, out["latest"], interval_secs)

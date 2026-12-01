@@ -62,8 +62,8 @@ func inWindow(height, start, end uint64) bool {
 // compute is only invoked for in-window heights; a compute error is a hard error
 // (proof failure), not SKIPPED.
 func EvaluateProposal(p Proposal, windowStart, windowEnd uint64, compute func(height uint64) (common.Hash, error)) (ProposalResult, error) {
-	if p.GameType == proposer.GameTypeSuperCannonKona {
-		return ProposalResult{}, fmt.Errorf("proposal index=%d game=%s is type 9 (timestamp %d); compare it as a super root, not an output root", p.Index, p.Game, p.L2Timestamp)
+	if proposer.UsesSuperRoot(p.GameType) {
+		return ProposalResult{}, fmt.Errorf("proposal index=%d game=%s is type %d (timestamp %d); compare it as a super root, not an output root", p.Index, p.Game, p.GameType, p.L2Timestamp)
 	}
 	r := ProposalResult{
 		Index:       p.Index,
@@ -157,6 +157,8 @@ func ProposalGameTypes(selected uint32) []uint32 {
 	switch selected {
 	case 8:
 		return []uint32{8, proposer.GameTypeSuperCannonKona}
+	case proposer.GameTypeSuperPermissioned:
+		return []uint32{selected, proposer.GameTypeSuperCannonKona, 8}
 	case proposer.GameTypeSuperCannonKona:
 		return []uint32{proposer.GameTypeSuperCannonKona, 8}
 	default:
@@ -173,7 +175,7 @@ func ClassifyProposals(proposals []Proposal, windowStart, windowEnd, genesisTime
 			pr  ProposalResult
 			err error
 		)
-		if p.GameType == proposer.GameTypeSuperCannonKona {
+		if proposer.UsesSuperRoot(p.GameType) {
 			pr, err = EvaluateSuperRootProposal(p, windowStart, windowEnd, genesisTime, blockTime, l2ChainID, compute)
 		} else {
 			pr, err = EvaluateProposal(p, windowStart, windowEnd, compute)
@@ -190,7 +192,7 @@ func ClassifyProposals(proposals []Proposal, windowStart, windowEnd, genesisTime
 func FormatProposalLine(r ProposalResult) string {
 	base := fmt.Sprintf("  proposal index=%d game=%s l2=%d created=%d status=%s type=%d",
 		r.Index, r.Game, r.L2Block, r.CreatedAt, r.StatusName, r.GameType)
-	if r.GameType == proposer.GameTypeSuperCannonKona && r.L2Timestamp != 0 {
+	if proposer.UsesSuperRoot(r.GameType) && r.L2Timestamp != 0 {
 		base = fmt.Sprintf("%s timestamp=%d", base, r.L2Timestamp)
 	}
 	switch r.Result {
@@ -400,7 +402,7 @@ func verifyAgainstProposals(ctx context.Context, opts VerifyOptions, sealer *Sea
 			*report.ProposalMismatched++
 			if mismatch == nil {
 				kind := "output-root"
-				if pr.GameType == proposer.GameTypeSuperCannonKona {
+				if proposer.UsesSuperRoot(pr.GameType) {
 					kind = "super-root"
 				}
 				mismatch = fmt.Errorf("%s mismatch at game %s index=%d l2=%d: derived %s claimed %s",

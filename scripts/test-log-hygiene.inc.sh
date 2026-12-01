@@ -256,6 +256,7 @@ root = sys.argv[1]
 def game(idx, status=0, credit=0, resolved_sub=False, resolved_at=0, created_at=990000):
     return {
         "index": idx,
+        "creator": "0x0000000000000000000000000000000000000001",
         "game_type": 8,
         "address": "0x00000000000000000000000000000000000000%02x" % idx,
         "created_at": created_at,
@@ -276,6 +277,7 @@ def snap(path, games):
         "finality_delay": 1800,
         "weth_delay": 3600,
         "init_bond_wei": "0",
+        "recipient": "0x0000000000000000000000000000000000000001",
         "respected_game_type": 8,
         "games": games,
     }

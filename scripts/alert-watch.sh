@@ -513,7 +513,7 @@ python3 - "$FUNDING_JSON" "$STATE_FILE" "$RESOLVE_OUT" "$RESOLVE_ERR" \
   "${ALERT_WATCH_PID_DIR:-$PID_DIR}" "$CF_PLIST" "$CF_ERR" "$CF_LABEL" \
   "${ALERT_WATCH_OP_RETH_LOG:-$LOG_DIR/op-reth.log}" \
   "${ALERT_WATCH_PROOFS_STORE:-${FORTEL2_RETH_DATADIR:-$DATA_DIR/l2/op-reth}/historical-proofs}" \
-  "$PROPOSER_FACTORY" <<'PY'
+  "$PROPOSER_FACTORY" "$(deployments_json_path)" <<'PY'
 import json, os, re, shutil, sys, time, subprocess, signal
 import urllib.error
 import urllib.parse
@@ -1683,12 +1683,12 @@ def _redact_l1_url(url):
 
 L1_RPC_URL = os.environ.get("L1_RPC_URL") or ""
 
-def proposer_eth_call(data):
+def proposer_eth_call(data, target=None):
     payload = json.dumps({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "eth_call",
-        "params": [{"to": proposer_factory_arg, "data": data}, "latest"],
+        "params": [{"to": target or proposer_factory_arg, "data": data}, "latest"],
     }).encode("utf-8")
     req = urllib.request.Request(
         L1_RPC_URL,
@@ -1824,6 +1824,72 @@ try:
         proposer_ok(proposer_sample)
 except Exception as exc:
     proposer_fail("probe error: %s" % type(exc).__name__)
+
+# Persist the cursor and pending entries together. An interrupted scan retries the
+# first unread game. A failed blacklist read never clears an existing finding.
+def foreign_game_probe(factory, registry, proposer, cache, call):
+    def address(value):
+        if not isinstance(value, str) or not re.fullmatch(r"0x[0-9a-fA-F]{40}", value) or int(value, 16) == 0:
+            raise ValueError("invalid address")
+        return value.lower()
+
+    def words(target, data, size):
+        value = call(data, target)
+        if not isinstance(value, str) or not re.fullmatch(r"0x[0-9a-fA-F]{%d}" % (64 * size), value):
+            raise ValueError("invalid ABI data")
+        return [int(value[n:n+64], 16) for n in range(2, len(value), 64)]
+
+    identity = [address(factory), address(registry), address(proposer)]
+    count, = words(factory, "0x4d1975b4", 1)
+    if cache.get("identity") != identity or cache.get("next", 0) > count:
+        cache.clear()
+        cache.update(identity=identity, next=0, pending={})
+    pending = cache["pending"]
+    for index in range(cache["next"], count):
+        kind, timestamp, raw_game = words(factory, "0xbb8aa1fc%064x" % index, 3)
+        game = address("0x%040x" % raw_game)
+        raw_creator, = words(game, "0x37b1b229", 1)
+        creator = address("0x%040x" % raw_creator)
+        if creator != identity[2]:
+            pending[str(index)] = [kind, game, creator]
+        cache["next"] = index + 1
+    messages = []
+    for index, (kind, game, creator) in list(pending.items()):
+        try:
+            blocked, = words(registry, "0x34a346ea%064x" % int(game, 16), 1)
+            if blocked == 1:
+                del pending[index]
+                continue
+            if blocked != 0:
+                raise ValueError("invalid blacklist flag")
+            status = "active"
+        except Exception:
+            status = "cannot verify blacklist"
+        messages.append("index %s type %s game %s creator %s (%s). Review scripts/blacklist-game-sepolia.sh %s"
+                        % (index, kind, game, creator, status, game))
+    return messages
+
+if os.environ.get("L2_CHAIN_ID") == "852":
+    try:
+        fixture = os.environ.get("ALERT_WATCH_FOREIGN_RPC_FIXTURE")
+        if fixture and os.environ.get("ALERT_WATCH_MOCK_DIR"):
+            with open(fixture) as fixture_file:
+                mock = json.load(fixture_file)
+            factory, registry, proposer = mock["addresses"]
+            def read_foreign(data, target):
+                return mock["calls"][target.lower()][data]
+        else:
+            with open(sys.argv[19]) as deployment_file:
+                registry = json.load(deployment_file)["AnchorStateRegistryProxy"]
+            factory, proposer = proposer_factory_arg, os.environ.get("PROPOSER_ADDRESS")
+            read_foreign = proposer_eth_call
+        messages = foreign_game_probe(factory, registry, proposer, state.setdefault("foreign_games", {}),
+                                      read_foreign)
+        if messages:
+            add("foreign-game-creator", "ForteL2 foreign game creator", "\n".join(messages))
+    except Exception as exc:
+        add("foreign-game-creator", "ForteL2 game creators unverifiable",
+            "Cannot verify game creators (%s)" % type(exc).__name__)
 
 # --- sequencer stall (D-0148) — loopback op-node optimism_syncStatus only ---
 # Sepolia (L2_CHAIN_ID=852) only. Chain 901 never reaches this block.

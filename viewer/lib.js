@@ -2,12 +2,12 @@
  * Pure helpers for the Phase 1c/1d pipeline viewer (unit-tested; no RPC I/O).
  */
 
-/** Super-root games (type 9). l2SequenceNumber is an L2 timestamp, not a block. */
+/** Super-root games (types 5 and 9). l2SequenceNumber is an L2 timestamp, not a block. */
 export const SUPER_ROOT_GAME_TYPE = 9;
 
 /** "timestamp" for type 9, "block" for every other game type. */
 export function proposerSequenceKind(gameType) {
-  return Number(gameType) === SUPER_ROOT_GAME_TYPE ? "timestamp" : "block";
+  return [5, SUPER_ROOT_GAME_TYPE].includes(Number(gameType)) ? "timestamp" : "block";
 }
 
 /**
