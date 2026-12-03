@@ -1907,7 +1907,26 @@ cd /Users/steveforte/fortel2-agents && FORTEL2_ENV=.env.sepolia ./scripts/stop-a
 - **DEP-2 (#308, merged):** all `go.opentelemetry.io/otel*` requirements v1.45.0 → v1.47.0 in `batcher/`, `proposer/` and `derivation/` for GO-2026-6974 (PatchHog: CVE-2026-128085, reported against `otel/sdk` in the batcher only; govulncheck showed `otel/trace` called in all three). Planner re-ran verify, build, vet, tests and tidy on `aafa2ec`; govulncheck reports 0 matches for GO-2026-6974 per module.
 - **Consequence:** `govulncheck ./...` now reports exactly one called finding per Go module, GO-2026-6278. That is the expected baseline; a second finding is new. PatchHog will keep listing this item until it is dismissed there.
 
-- Next free decision id is **D-0178**.
+### D-0178 — **op-proposer v1.18.0 (`cc9e7187`) live on the Mac sequencer since 2026-12-03 08:27 PT (PIN-PROP-1.18, PR #312). No start-script change. Proposer-only restart; the sequencer was not stopped.** Operator decision and go 2026-12-03; planner review and swap.
+
+- **Context:** OP released op-proposer v1.18.0 on 2026-12-02, marked recommended. Peel: tag object `4939b2ab` → commit `cc9e7187bc839ffcef2adbebc88bdbe806daa76a`. The `v1.18.0-rc.2` tag (`ae1268e1`) peels to the same commit. `go.mod` says `toolchain go1.26.10`. op-challenger v1.13.0 and op-dispute-mon v1.7.0 were released alongside; the operator takes no action on either.
+- **Breaking changes checked against this repo (planner, before dispatch):**
+  - `--game-type` must be 1, 5, 8, 9 or 254; the default 0 exits. Every stock argv already passes `--game-type="${PROPOSER_GAME_TYPE}"` (`06-start-proposer-sepolia.sh` both branches, `06-start-proposer.sh`); live is 5 with `--superroot-rpcs`, local Anvil is 1 with `--rollup-rpc`.
+  - `--txmgr.cell-proof-time` removed. No hit in the repo; no `CELL_PROOF` or `OP_PROPOSER_*` name in `.env` or `.env.sepolia`.
+  - Replies carrying `"error": null` are rejected. The QuickNode L1 endpoint (`eth_chainId`) and op-node (`optimism_syncStatus`) return a result with no `error` key. `superroot_atTimestamp` was not called before the swap.
+- **Worker gates (PIN-PROP-1.18, PR #312, on the Mini):** build 29 s, `op-proposer version v1.18.0-cc9e7187-1795615638`, go1.26.11. Every flag the stock scripts pass is in `--help`; the only flag dropped since v1.17.1 is `--txmgr.cell-proof-time`. Three mutation probes each turned the suite red.
+- **Planner review:** `test-helpers.sh` 913/0 in a scratch clone (main 908/0); PASS-name diff 1 renamed, 5 added, 0 removed. Real binaries: v1.18.0 exits 0, v1.17.1 exits 1. Startup refusals re-run on a closed loopback port with a throwaway key: no `--game-type` → `unsupported game type 0`; 5 with only `--rollup-rpc` → `missing super root rpc`; 1 with only `--superroot-rpcs` → `missing rollup rpc`; `--txmgr.cell-proof-time` → `flag provided but not defined`. Control: 5 with `--superroot-rpcs` passes validation and fails only at the L1 dial. Own mutation (version match loosened to a prefix plus a separate commit grep): 891/3, red. Not re-run: the worker's probes 1 and 2 and the `--help` list. CI 7/7.
+- **Decision:** the pin check matches `v1.18.0-cc9e7187` as one adjacent string. The commit alone cannot separate the release from rc.2.
+- **Live swap (planner, operator go, 2026-12-03):**
+  1. Fast-forwarded `~/ForteL2` and `~/fortel2-agents` to `983efa7`.
+  2. `stop_bg op-proposer` at 08:27:02 PT (pid 24057). op-reth, op-node and op-batcher were not touched.
+  3. Repointed `bin/op-proposer` in both checkouts to `~/src/fortel2/optimism-op-proposer-v1.18.0/op-proposer/bin/op-proposer`. `check-el-pins.sh` exit 0.
+  4. `06-start-proposer-sepolia.sh` from `~/fortel2-agents`; "Proposer started" at 08:27:13 PT (pid 54911). Proposer gap 11 s.
+- **Verified after the swap:** survived the 15 s start grace; log shows `Connected to DisputeGameFactory` version 1.6.1 and no warn, error or crit line in the first 40 s. At 08:28:53 PT the process was up 1 min 41 s with no further log lines; sequencer head 4441022; `gameCount()` 713. **Not yet seen: the first proposal on v1.18.0.** The last game was created at 02:23:46 PT and the interval is 8 h, so it is due about 10:24 PT; that call is also the first live `superroot_atTimestamp` reply v1.18.0 parses.
+- **Rollback:** repoint `bin/op-proposer` at `~/src/fortel2/optimism-op-proposer-v1.17.1/op-proposer/bin/op-proposer` in both checkouts and restart the proposer only. v1.17.1 accepts the same argv. The pin check stays red until the pin is reverted too. The v1.17.0 tree stays on disk.
+- **Consequence:** a future start script or env change that drops `--game-type`, or pairs 5/9 with `--rollup-rpc`, now fails at proposer startup instead of running. `OP_PROPOSER_TXMGR_CELL_PROOF_TIME` must not be set.
+
+- Next free decision id is **D-0179**.
 
 ## Template
 
