@@ -7216,11 +7216,12 @@ if grep -q "PIN_RETH_VERSION='2.10.0'" "$PIN_CHECK" \
   && grep -q "PIN_OP_BATCHER_VERSION='v1.18.1'" "$PIN_CHECK" \
   && grep -q "PIN_OP_BATCHER_COMMIT='f73158e5'" "$PIN_CHECK" \
   && grep -Fq 'v1\\.18\\.1-${PIN_OP_BATCHER_COMMIT}' "$PIN_CHECK" \
-  && grep -q "PIN_OP_PROPOSER_VERSION='v1.17.1'" "$PIN_CHECK" \
-  && grep -q "PIN_OP_PROPOSER_COMMIT='5080a8cd'" "$PIN_CHECK"; then
-  echo "PASS check-el-pins.sh pins op-reth Version 2.10.0 / 65e80332, op-node v1.21.0 at 2ad37990, op-batcher v1.18.1 at f73158e5, op-proposer v1.17.1 at 5080a8cd"
+  && grep -q "PIN_OP_PROPOSER_VERSION='v1.18.0'" "$PIN_CHECK" \
+  && grep -q "PIN_OP_PROPOSER_COMMIT='cc9e7187'" "$PIN_CHECK" \
+  && grep -Fq 'v1\\.18\\.0-${PIN_OP_PROPOSER_COMMIT}' "$PIN_CHECK"; then
+  echo "PASS check-el-pins.sh pins op-reth Version 2.10.0 / 65e80332, op-node v1.21.0 at 2ad37990, op-batcher v1.18.1 at f73158e5, op-proposer v1.18.0 at cc9e7187"
 else
-  echo "FAIL check-el-pins.sh must pin 2.10.0 / 65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf / op-node v1.21.0 at 2ad37990 (adjacent v1.21.0-commit match) / op-batcher v1.18.1 at f73158e5 (adjacent v1.18.1-commit match) / op-proposer v1.17.1 at 5080a8cd" >&2
+  echo "FAIL check-el-pins.sh must pin 2.10.0 / 65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf / op-node v1.21.0 at 2ad37990 (adjacent v1.21.0-commit match) / op-batcher v1.18.1 at f73158e5 (adjacent v1.18.1-commit match) / op-proposer v1.18.0 at cc9e7187 (adjacent v1.18.0-commit match)" >&2
   fail=1
 fi
 if grep -q 'file -L' "$PIN_CHECK"; then
@@ -7317,7 +7318,7 @@ echo "op-batcher version v1.18.0-rc.1-d6620202-1792673968"
 EOS
 cat > "$PIN_FIX/op-proposer" <<'EOS'
 #!/bin/sh
-echo "op-proposer version v1.17.1-5080a8cd-1794491643"
+echo "op-proposer version v1.18.0-cc9e7187-1795615638"
 EOS
 # D-0150 set. Right component shape, previous commit. Must go red.
 cat > "$PIN_FIX/op-node-d0150" <<'EOS'
@@ -7536,7 +7537,7 @@ PIN_OK_OUT="$(pin_stub_env "$PIN_FIX/op-reth")" && PIN_OK_EC=0 || PIN_OK_EC=$?
 if [[ "$PIN_OK_EC" -eq 0 ]] \
   && echo "$PIN_OK_OUT" | grep -q 'ok op-node v1.21.0 (2ad37990)' \
   && echo "$PIN_OK_OUT" | grep -q 'ok op-batcher v1.18.1 (f73158e5)' \
-  && echo "$PIN_OK_OUT" | grep -q 'ok op-proposer v1.17.1 (5080a8cd)' \
+  && echo "$PIN_OK_OUT" | grep -q 'ok op-proposer v1.18.0 (cc9e7187)' \
   && echo "$PIN_OK_OUT" | grep -q 'ok op-reth tag op-reth/v2.10.0 reports op-reth Version: 2.10.0 commit 65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf'; then
   echo "PASS check-el-pins.sh accepts matching stub versions"
 else
@@ -7579,6 +7580,11 @@ op-node|v1.21.00-2ad37990-1795437234
 op-proposer|v1.17.0-0130abb2-1793109963
 op-proposer|v1.17.1-rc.1-5080a8cd-1794491643
 op-proposer|v1.17.10-5080a8cd-1794491643
+op-proposer|v1.17.1-5080a8cd-1794491643
+op-proposer|v1.18.0-rc.2-cc9e7187-1795615638
+op-proposer|v1.18.00-cc9e7187-1795615638
+op-proposer|v1.18.1-cc9e7187-1795615638
+op-proposer|v1.1.80-cc9e7187-1795615638
 op-node|v1.19.11-43c071cb-1792624643
 op-node|v1.20.0-43c071cb-1792673968
 op-node|v1.20.0-rc.1-d6620202-1792673968
