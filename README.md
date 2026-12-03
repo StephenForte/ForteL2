@@ -475,7 +475,7 @@ Output-root / trust-model notes: [`tasks/spike-phase-5-proposer.md`](tasks/spike
 
 ### Tracked dependency advisories (Go modules + frontend vendors)
 
-Last refresh: **2026-11-30** (Go modules: `klauspost/compress` v1.20.3; `x/crypto` v0.58.1-0.20261009181718-2f1f834330b2; `otel` v1.47.0 (DEP-2, #308); `pion/dtls` v3.1.13 in `derivation/` (DEP-1, #307); stdlib 1.26.11, pion/stun v3.1.7, gorilla/websocket v1.5.3). Expected `govulncheck` baseline: one called finding per module, GO-2026-6278 (accepted, D-0177). Frontend vendors last checked 2026-08-04 (H2). Reproduce: `govulncheck ./…` in `batcher/`, `proposer/`, `derivation/`; `(cd scripts/bridge && npm ci && npm audit)`; compare `sha256sum dapp/vendor/ethers-*.min.js viewer/vendor/ethers-*.min.js blocks/vendor/ethers-*.min.js`.
+Last refresh: **2026-12-03** (Go modules: `klauspost/compress` v1.20.3; `x/crypto` v0.58.1-0.20261009181718-2f1f834330b2; `otel` v1.47.0 (DEP-2, #308); `pion/dtls` v3.1.14 in `derivation/` (CVE-2026-135389, CVE-2026-135390; was v3.1.13, DEP-1, #307); `ws` 8.23.0 override in `scripts/bridge/` (CVE-2026-140009); stdlib 1.26.11, pion/stun v3.1.7, gorilla/websocket v1.5.3). Expected `govulncheck` baseline: one called finding per module, GO-2026-6278 (accepted, D-0177). Frontend vendors last checked 2026-08-04 (H2). Reproduce: `govulncheck ./…` in `batcher/`, `proposer/`, `derivation/`; `(cd scripts/bridge && npm ci && npm audit)`; compare `sha256sum dapp/vendor/ethers-*.min.js viewer/vendor/ethers-*.min.js blocks/vendor/ethers-*.min.js`.
 
 | Advisory | Module | Status | Notes |
 |---|---|---|---|
