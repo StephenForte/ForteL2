@@ -6,12 +6,13 @@
 # Sequencer pins span four commits. Release tag objects peel as follows:
 #   op-node/v1.21.0      8ffe293a -> 2ad37990e12cc9d023008aeab2c036427157efdd
 #   op-reth/v2.10.0      d5052544 -> 65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf
-#   op-proposer/v1.17.1  416d9a69 -> rc.1 tag 579768a8 -> 5080a8cdee6b14f44070ba798eff0ddcae3be148
+#   op-proposer/v1.18.0      4939b2ab -> cc9e7187bc839ffcef2adbebc88bdbe806daa76a
+#   op-proposer/v1.18.0-rc.2 ae1268e1 -> same commit cc9e7187bc839ffcef2adbebc88bdbe806daa76a
 #   op-batcher/v1.18.1   0610ae13 -> rc.1 tag f453c3d7 -> f73158e5e2437f879801cdc21c63a2baccdc28e7
 # Measured --version lines:
 #   op-node version v1.21.0-2ad37990-1795437234
 #   op-batcher version v1.18.1-f73158e5-1793585300
-#   op-proposer version v1.17.1-5080a8cd-1794491643
+#   op-proposer version v1.18.0-cc9e7187-1795615638
 #   op-reth Version: 2.10.0
 #   Commit SHA: 65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf
 #   Build Timestamp: 2026-11-20T22:11:18Z
@@ -28,8 +29,8 @@ PIN_OP_NODE_VERSION='v1.21.0'
 PIN_OP_NODE_COMMIT='2ad37990'
 PIN_OP_BATCHER_VERSION='v1.18.1'
 PIN_OP_BATCHER_COMMIT='f73158e5'
-PIN_OP_PROPOSER_VERSION='v1.17.1'
-PIN_OP_PROPOSER_COMMIT='5080a8cd'
+PIN_OP_PROPOSER_VERSION='v1.18.0'
+PIN_OP_PROPOSER_COMMIT='cc9e7187'
 PIN_RETH_VERSION='2.10.0'
 PIN_RETH_COMMIT='65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf'
 
@@ -141,8 +142,11 @@ if ! echo "$BATCHER_VER" | grep -qE "v1\\.18\\.1-${PIN_OP_BATCHER_COMMIT}([^0-9A
     "$(oneline "$BATCHER_VER")"
 fi
 
-# The release tag must immediately precede the commit; no untagged or rc build.
-if ! echo "$PROPOSER_VER" | grep -qE "v1\\.17\\.1-${PIN_OP_PROPOSER_COMMIT}([^0-9A-Za-z]|\$)"; then
+# v1.18.0-<commit> as one adjacent match. The rc.2 tag is on cc9e7187, so a
+# version prefix plus a separate commit grep would accept
+# "v1.18.0-rc.2-cc9e7187-…". The same match rejects v1.18.00, v1.18.1 and
+# v1.1.80. The measured line is v1.18.0-cc9e7187-<unix>.
+if ! echo "$PROPOSER_VER" | grep -qE "v1\\.18\\.0-${PIN_OP_PROPOSER_COMMIT}([^0-9A-Za-z]|\$)"; then
   fail_mismatch "op-proposer" \
     "${PIN_OP_PROPOSER_VERSION} (${PIN_OP_PROPOSER_COMMIT})" \
     "$(oneline "$PROPOSER_VER")"
