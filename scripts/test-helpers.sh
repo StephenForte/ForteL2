@@ -15489,6 +15489,275 @@ unset OPU5D_DEMO OPU5D_FIX OPU5D_ROOT OPU5D_RC OPU5D_OUT OPU5D_MOCK OPU5D_PORT O
 unset OPU5D_ROLLUP OPU5D_TYPE9 OPU5D_TYPE8 OPU5D_VM OPU5D_FN OPU5D_PRE_DIR
 unset OPU5D_CLEAN OPU5D_OWNED
 
+# --- VER-1: fortel2_versions records (Sepolia start scripts) ---
+# A real start_bg writes $DATA_DIR/versions/<component>.json. A second run while
+# that pid is alive must not rewrite it, even if the binary's --version changed.
+# Recording stays best-effort: a missing binary or unwritable DATA_DIR returns 0.
+VER1_FIX="$(mktemp -d "${TMPDIR:-/tmp}/fortel2-ver1.XXXXXX")"
+register_tmp "$VER1_FIX"
+VER1_PID_DIR="$VER1_FIX/pids"
+cleanup_ver1() {
+  local _pid="$PID_DIR" _log="$LOG_DIR"
+  if [[ "${VER1_PID_DIR:-}" == *fortel2-ver1* ]]; then
+    PID_DIR="$VER1_PID_DIR"
+    LOG_DIR="$VER1_FIX/logs"
+    stop_bg op-node >/dev/null 2>&1 || true
+    stop_bg op-reth >/dev/null 2>&1 || true
+    stop_bg op-batcher >/dev/null 2>&1 || true
+    stop_bg op-proposer >/dev/null 2>&1 || true
+  fi
+  PID_DIR="$_pid"
+  LOG_DIR="$_log"
+  rm -rf "$VER1_FIX"
+}
+register_cleanup cleanup_ver1
+
+if python3 - "$SCRIPT_DIR/04-start-sequencer-sepolia.sh" \
+            "$SCRIPT_DIR/05-start-batcher-sepolia.sh" \
+            "$SCRIPT_DIR/06-start-proposer-sepolia.sh" <<'PY'
+import pathlib, sys
+seq, bat, prop = (pathlib.Path(p).read_text() for p in sys.argv[1:])
+
+def one(src: str, pid_token: str, start_token: str, record_token: str, start_at: int = 0) -> int:
+    i_pid = src.find(pid_token, start_at)
+    i_start = src.find(start_token, i_pid if i_pid >= 0 else 0)
+    i_rec = src.find(record_token, i_start if i_start >= 0 else 0)
+    if not (start_at <= i_pid < i_start < i_rec):
+        raise SystemExit("order " + pid_token + " / " + start_token.strip())
+    return i_rec
+
+one(seq, "component_version_pid op-reth", "\n  start_bg op-reth ", "record_component_version_if_started op-reth ")
+reth_node = one(seq, "component_version_pid op-node", "\n  start_bg op-node ", "record_component_version_if_started op-node ")
+one(seq, "component_version_pid op-node", "\nstart_bg op-node ", "record_component_version_if_started op-node ", reth_node)
+if seq.count("record_component_version_if_started op-node ") != 2:
+    raise SystemExit("op-node record sites")
+if "record_component_version_if_started op-geth" in seq:
+    raise SystemExit("op-geth is not a fortel2_versions component")
+custom_end = one(
+    bat,
+    "component_version_pid op-batcher",
+    'start_bg op-batcher "$CUSTOM_BATCHER_BIN"',
+    'record_component_version_if_started op-batcher op-batcher "$CUSTOM_BATCHER_BIN"',
+)
+one(
+    bat,
+    "component_version_pid op-batcher",
+    "\n  start_bg op-batcher op-batcher ",
+    'record_component_version_if_started op-batcher op-batcher "$_ver_bin"',
+    custom_end,
+)
+fn = prop[prop.index("start_proposer_with_retry() {"):prop.index("\n# Custom proposer has no super-root")]
+if fn.find("already running") > fn.find("proposer_launched=1"):
+    raise SystemExit("already-running path sets proposer_launched")
+if fn.find("start_bg op-proposer") > fn.find("proposer_launched=1"):
+    raise SystemExit("proposer_launched is set before start_bg")
+if prop.count("\n  start_proposer_with_retry\n") != 2:
+    raise SystemExit("proposer start call count")
+if prop.count("\n  record_launched_proposer_version || true\n") != 2:
+    raise SystemExit("proposer record call count")
+if "record-component-version.sh" not in seq + bat + prop:
+    raise SystemExit("helper not sourced")
+PY
+then
+  echo "PASS VER-1 start scripts record only after the launch call"
+else
+  echo "FAIL VER-1 start scripts must snapshot the pid, launch, then record" >&2
+  fail=1
+fi
+
+# Plain subshell, not $(...). Bash 3.2 treats ')' in a case pattern as the
+# end of a surrounding command substitution, so the guards below use [[ ]].
+(
+  set -euo pipefail
+  # shellcheck disable=SC1091
+  source "$SCRIPT_DIR/record-component-version.sh"
+  if [[ "$VER1_FIX" != *fortel2-ver1* ]]; then
+    echo "FAIL VER-1 fixture path is not a private temp dir" >&2
+    exit 1
+  fi
+  DATA_DIR="$VER1_FIX/data"
+  PID_DIR="$VER1_PID_DIR"
+  LOG_DIR="$VER1_FIX/logs"
+  mkdir -p "$DATA_DIR" "$PID_DIR" "$LOG_DIR"
+  if [[ "$PID_DIR" != *fortel2-ver1* ]]; then
+    echo "FAIL VER-1 refusing to launch outside the fixture" >&2
+    exit 1
+  fi
+
+    ver1_stop() {
+      stop_bg op-node >/dev/null 2>&1 || true
+      stop_bg op-reth >/dev/null 2>&1 || true
+      stop_bg op-batcher >/dev/null 2>&1 || true
+      stop_bg op-proposer >/dev/null 2>&1 || true
+    }
+    trap ver1_stop EXIT
+
+    make_stub() {
+      local bin="$1" verfile="$2" argv0="${3:-}"
+      {
+        printf '%s\n' '#!/bin/bash'
+        printf '%s\n' 'if [[ "${1:-}" == "--version" ]]; then'
+        printf '  cat %q\n' "$verfile"
+        printf '%s\n' '  exit 0'
+        printf '%s\n' 'fi'
+        if [[ -n "$argv0" ]]; then
+          printf 'exec -a %q sleep 60\n' "$argv0"
+        else
+          printf '%s\n' 'exec sleep 60'
+        fi
+      } >"$bin"
+      chmod +x "$bin"
+    }
+
+    # Best-effort: a missing binary and an unwritable DATA_DIR must not fail the caller.
+    sleep 60 &
+    _ver1_fake=$!
+    echo "$_ver1_fake" >"$PID_DIR/op-node.pid"
+    record_component_version_if_started op-node op-node "$VER1_FIX/missing-binary" "" 0
+    rm -f "$PID_DIR/op-node.pid"
+    kill "$_ver1_fake" 2>/dev/null || true
+    wait "$_ver1_fake" 2>/dev/null || true
+    if [[ -e "$DATA_DIR/versions/op-node.json" ]]; then
+      echo "FAIL VER-1 missing binary must not write a record" >&2
+      exit 1
+    fi
+    echo x >"$VER1_FIX/not-a-dir"
+    sleep 60 &
+    _ver1_fake=$!
+    (
+      DATA_DIR="$VER1_FIX/not-a-dir"
+      echo "$_ver1_fake" >"$PID_DIR/op-reth.pid"
+      record_component_version_if_started op-reth op-reth /bin/echo "" 0
+    )
+    rm -f "$PID_DIR/op-reth.pid"
+    kill "$_ver1_fake" 2>/dev/null || true
+    wait "$_ver1_fake" 2>/dev/null || true
+    echo "PASS VER-1 a version that cannot be recorded does not fail the caller"
+
+    printf '%s\n' 'op-node version v9.1.0-abcdef0-111' >"$VER1_FIX/node.txt"
+    make_stub "$VER1_FIX/op-node" "$VER1_FIX/node.txt"
+    _before="$(component_version_pid op-node)"
+    start_bg op-node "$VER1_FIX/op-node"
+    record_component_version_if_started op-node op-node "$VER1_FIX/op-node" "$_before" 0
+    python3 - "$DATA_DIR/versions/op-node.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert data["version"] == "v9.1.0", data["version"]
+assert data["raw"] == "op-node version v9.1.0-abcdef0-111", data["raw"]
+assert isinstance(data["started_at"], int) and data["started_at"] > 0
+blob = json.dumps(data)
+assert "fortel2-ver1" not in blob and "/" not in blob
+PY
+    cp "$DATA_DIR/versions/op-node.json" "$VER1_FIX/node-first.json"
+    printf '%s\n' 'op-node version v9.2.0-abcdef0-222' >"$VER1_FIX/node.txt"
+    _before="$(component_version_pid op-node)"
+    start_bg op-node "$VER1_FIX/op-node"
+    record_component_version_if_started op-node op-node "$VER1_FIX/op-node" "$_before" 0
+    if ! cmp -s "$VER1_FIX/node-first.json" "$DATA_DIR/versions/op-node.json"; then
+      echo "FAIL VER-1 second start while the pid is alive rewrote the op-node record" >&2
+      exit 1
+    fi
+    if ! grep -q 'v9.2.0' "$VER1_FIX/node.txt"; then
+      echo "FAIL VER-1 stub --version did not change" >&2
+      exit 1
+    fi
+    echo "PASS VER-1 a real start writes the record and a live pid leaves it unchanged"
+
+    printf '%s\n' \
+      'op-reth Version: 3.2.1' \
+      'Commit SHA: deadbeefcafebabe' \
+      'Build Timestamp: 2026-11-20T22:11:18Z' \
+      'Build Path: /Users/should-not-appear/op-reth' \
+      >"$VER1_FIX/reth.txt"
+    make_stub "$VER1_FIX/op-reth" "$VER1_FIX/reth.txt"
+    _before="$(component_version_pid op-reth)"
+    start_bg op-reth "$VER1_FIX/op-reth"
+    record_component_version_if_started op-reth op-reth "$VER1_FIX/op-reth" "$_before" 0
+    python3 - "$DATA_DIR/versions/op-reth.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert data["version"] == "v3.2.1", data
+assert data["raw"] == "op-reth Version: 3.2.1 Commit SHA: deadbeefcafebabe", data["raw"]
+blob = json.dumps(data)
+assert "should-not-appear" not in blob and "/" not in blob and "Build Timestamp" not in blob
+PY
+    echo "PASS VER-1 op-reth record keeps version and commit only"
+
+    printf '%s\n' 'flag provided but not defined: -version' '/Users/custom-bin/fortel2-batcher' >"$VER1_FIX/batcher.txt"
+    make_stub "$VER1_FIX/op-batcher" "$VER1_FIX/batcher.txt"
+    # --version exits 2, the way a custom build without the flag does.
+    # The stub above exits 0; wrap it.
+    cat >"$VER1_FIX/op-batcher" <<EOF
+#!/bin/bash
+if [[ "\${1:-}" == "--version" ]]; then
+  cat $(printf '%q' "$VER1_FIX/batcher.txt") >&2
+  exit 2
+fi
+exec sleep 60
+EOF
+    chmod +x "$VER1_FIX/op-batcher"
+    _before="$(component_version_pid op-batcher)"
+    start_bg op-batcher "$VER1_FIX/op-batcher"
+    record_component_version_if_started op-batcher op-batcher "$VER1_FIX/op-batcher" "$_before" 1
+    python3 - "$DATA_DIR/versions/op-batcher.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert data["version"] == "custom" and data["raw"] == "custom", data
+blob = json.dumps(data)
+assert "custom-bin" not in blob and "/" not in blob and "Users" not in blob
+PY
+    echo "PASS VER-1 custom build with no --version records custom and no path"
+
+    awk '
+      /^proposer_process_alive\(\)/ { keep=1 }
+      /^proposer_clear_dead_pidfile\(\)/ { keep=1 }
+      /^start_proposer_with_retry\(\)/ { keep=1 }
+      keep { print }
+      keep && /^}/ { keep=0; print "" }
+    ' "$SCRIPT_DIR/06-start-proposer-sepolia.sh" >"$VER1_FIX/proposer-fn.sh"
+    # shellcheck disable=SC1091
+    source "$VER1_FIX/proposer-fn.sh"
+    printf '%s\n' 'op-proposer version v8.0.1-abc1234-222' >"$VER1_FIX/proposer.txt"
+    make_stub "$VER1_FIX/op-proposer" "$VER1_FIX/proposer.txt" op-proposer-ver1
+    PROPOSER_START_GRACE_SEC=1
+    PROPOSER_START_ATTEMPTS=3
+    PROPOSER_START_BACKOFF_SEC=0
+    proposer_cmd=("$VER1_FIX/op-proposer")
+    proposer_version_bin="$VER1_FIX/op-proposer"
+    proposer_version_custom=0
+    start_proposer_with_retry
+    if [[ "${proposer_launched:-0}" != "1" ]]; then
+      echo "FAIL VER-1 proposer launch was not marked as started by this invocation" >&2
+      exit 1
+    fi
+    record_launched_proposer_version
+    python3 - "$DATA_DIR/versions/op-proposer.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert data["version"] == "v8.0.1", data
+assert data["raw"] == "op-proposer version v8.0.1-abc1234-222"
+assert "/" not in json.dumps(data)
+PY
+    cp "$DATA_DIR/versions/op-proposer.json" "$VER1_FIX/proposer-first.json"
+    printf '%s\n' 'op-proposer version v8.0.2-abc1234-333' >"$VER1_FIX/proposer.txt"
+    start_proposer_with_retry
+    if [[ "${proposer_launched:-0}" != "0" ]]; then
+      echo "FAIL VER-1 proposer rerun while alive was treated as a new launch" >&2
+      exit 1
+    fi
+    record_launched_proposer_version
+    if ! cmp -s "$VER1_FIX/proposer-first.json" "$DATA_DIR/versions/op-proposer.json"; then
+      echo "FAIL VER-1 proposer record changed while the pid stayed alive" >&2
+      exit 1
+    fi
+  echo "PASS VER-1 proposer records only when this invocation launched it"
+) && VER1_EC=0 || VER1_EC=$?
+if [[ "$VER1_EC" -ne 0 ]]; then
+  fail=1
+  echo "FAIL VER-1 version record behavior (ec=$VER1_EC)" >&2
+fi
+unset VER1_EC
+
 # New fixture blocks go above this check. After mktemp, define cleanup_foo and
 # call register_cleanup cleanup_foo; also register_tmp "$FOO_FIX". Do not
 # `trap … EXIT` — bash replaces the handler and would drop every previously
