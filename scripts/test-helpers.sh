@@ -15557,6 +15557,9 @@ if prop.count("\n  record_launched_proposer_version || true\n") != 2:
     raise SystemExit("proposer record call count")
 if "record-component-version.sh" not in seq + bat + prop:
     raise SystemExit("helper not sourced")
+for src, label in ((seq, "04"), (bat, "05")):
+    if "component_version_pid() { return 0; }" not in src:
+        raise SystemExit(label + " missing component_version_pid fallback")
 PY
 then
   echo "PASS VER-1 start scripts record only after the launch call"
@@ -15567,6 +15570,11 @@ fi
 
 # Plain subshell, not $(...). Bash 3.2 treats ')' in a case pattern as the
 # end of a surrounding command substitution, so the guards below use [[ ]].
+# The subshell must not sit in && or ||: bash disables errexit for the whole
+# body in that context, so a failed assertion would still print PASS.
+_ver1_errexit=0
+case $- in *e*) _ver1_errexit=1 ;; esac
+set +e
 (
   set -euo pipefail
   # shellcheck disable=SC1091
@@ -15751,12 +15759,16 @@ PY
       exit 1
     fi
   echo "PASS VER-1 proposer records only when this invocation launched it"
-) && VER1_EC=0 || VER1_EC=$?
+)
+VER1_EC=$?
+if [[ "$_ver1_errexit" -eq 1 ]]; then
+  set -e
+fi
 if [[ "$VER1_EC" -ne 0 ]]; then
   fail=1
   echo "FAIL VER-1 version record behavior (ec=$VER1_EC)" >&2
 fi
-unset VER1_EC
+unset VER1_EC _ver1_errexit
 
 # New fixture blocks go above this check. After mktemp, define cleanup_foo and
 # call register_cleanup cleanup_foo; also register_tmp "$FOO_FIX". Do not

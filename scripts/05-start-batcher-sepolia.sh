@@ -11,6 +11,9 @@ if [[ -f "$SCRIPT_DIR/record-component-version.sh" ]]; then
   # shellcheck disable=SC1091
   source "$SCRIPT_DIR/record-component-version.sh" || true
 fi
+if ! declare -F component_version_pid >/dev/null 2>&1; then
+  component_version_pid() { return 0; }
+fi
 if ! declare -F record_component_version_if_started >/dev/null 2>&1; then
   record_component_version_if_started() { return 0; }
 fi
