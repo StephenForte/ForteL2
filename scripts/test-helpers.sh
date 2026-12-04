@@ -7208,20 +7208,20 @@ else
   fail=1
 fi
 # Check the four independent release pins. Old accept paths and rc tags must fail.
-if grep -q "PIN_RETH_VERSION='2.10.0'" "$PIN_CHECK" \
-  && grep -q "PIN_RETH_COMMIT='65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf'" "$PIN_CHECK" \
-  && grep -q "PIN_OP_NODE_VERSION='v1.21.0'" "$PIN_CHECK" \
-  && grep -q "PIN_OP_NODE_COMMIT='2ad37990'" "$PIN_CHECK" \
-  && grep -Fq 'v1\\.21\\.0-${PIN_OP_NODE_COMMIT}' "$PIN_CHECK" \
+if grep -q "PIN_RETH_VERSION='2.11.0'" "$PIN_CHECK" \
+  && grep -q "PIN_RETH_COMMIT='f3c48c1da1119dcacdd824798737b26e3998a1e2'" "$PIN_CHECK" \
+  && grep -q "PIN_OP_NODE_VERSION='v1.22.0'" "$PIN_CHECK" \
+  && grep -q "PIN_OP_NODE_COMMIT='f3c48c1d'" "$PIN_CHECK" \
+  && grep -Fq 'v1\\.22\\.0-${PIN_OP_NODE_COMMIT}' "$PIN_CHECK" \
   && grep -q "PIN_OP_BATCHER_VERSION='v1.18.1'" "$PIN_CHECK" \
   && grep -q "PIN_OP_BATCHER_COMMIT='f73158e5'" "$PIN_CHECK" \
   && grep -Fq 'v1\\.18\\.1-${PIN_OP_BATCHER_COMMIT}' "$PIN_CHECK" \
   && grep -q "PIN_OP_PROPOSER_VERSION='v1.18.0'" "$PIN_CHECK" \
   && grep -q "PIN_OP_PROPOSER_COMMIT='cc9e7187'" "$PIN_CHECK" \
   && grep -Fq 'v1\\.18\\.0-${PIN_OP_PROPOSER_COMMIT}' "$PIN_CHECK"; then
-  echo "PASS check-el-pins.sh pins op-reth Version 2.10.0 / 65e80332, op-node v1.21.0 at 2ad37990, op-batcher v1.18.1 at f73158e5, op-proposer v1.18.0 at cc9e7187"
+  echo "PASS check-el-pins.sh pins op-reth Version 2.11.0 / f3c48c1d, op-node v1.22.0 at f3c48c1d, op-batcher v1.18.1 at f73158e5, op-proposer v1.18.0 at cc9e7187"
 else
-  echo "FAIL check-el-pins.sh must pin 2.10.0 / 65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf / op-node v1.21.0 at 2ad37990 (adjacent v1.21.0-commit match) / op-batcher v1.18.1 at f73158e5 (adjacent v1.18.1-commit match) / op-proposer v1.18.0 at cc9e7187 (adjacent v1.18.0-commit match)" >&2
+  echo "FAIL check-el-pins.sh must pin 2.11.0 / f3c48c1da1119dcacdd824798737b26e3998a1e2 / op-node v1.22.0 at f3c48c1d (adjacent v1.22.0-commit match) / op-batcher v1.18.1 at f73158e5 (adjacent v1.18.1-commit match) / op-proposer v1.18.0 at cc9e7187 (adjacent v1.18.0-commit match)" >&2
   fail=1
 fi
 if grep -q 'file -L' "$PIN_CHECK"; then
@@ -7234,7 +7234,7 @@ PIN_FIX="$(mktemp -d "${TMPDIR:-/tmp}/fortel2-el-pins.XXXXXX")"
 register_tmp "$PIN_FIX"
 cat > "$PIN_FIX/op-node" <<'EOS'
 #!/bin/sh
-echo "op-node version v1.21.0-2ad37990-1795437234"
+echo "op-node version v1.22.0-f3c48c1d-1795708719"
 EOS
 # Previous accept path. Required failure: v1.20.1 at f73158e5.
 cat > "$PIN_FIX/op-node-v1201" <<'EOS'
@@ -7372,8 +7372,8 @@ echo "op-batcher version v1.17.40-43c071cb-1792624643"
 EOS
 cat > "$PIN_FIX/op-reth" <<'EOS'
 #!/bin/sh
-echo "op-reth Version: 2.10.0"
-echo "Commit SHA: 65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf"
+echo "op-reth Version: 2.11.0"
+echo "Commit SHA: f3c48c1da1119dcacdd824798737b26e3998a1e2"
 EOS
 # Previous accept path. Required failure: 2.8.2 at 969931cd.
 cat > "$PIN_FIX/op-reth-v282" <<'EOS'
@@ -7480,7 +7480,7 @@ EOS
 # Right version, wrong commit. Deleting the commit match would accept this.
 cat > "$PIN_FIX/op-reth-commit" <<'EOS'
 #!/bin/sh
-echo "op-reth Version: 2.10.0"
+echo "op-reth Version: 2.11.0"
 echo "Commit SHA: deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
 EOS
 # Rollback release and rc on the current release commit must each fail.
@@ -7535,10 +7535,10 @@ pin_stub_env() {
 }
 PIN_OK_OUT="$(pin_stub_env "$PIN_FIX/op-reth")" && PIN_OK_EC=0 || PIN_OK_EC=$?
 if [[ "$PIN_OK_EC" -eq 0 ]] \
-  && echo "$PIN_OK_OUT" | grep -q 'ok op-node v1.21.0 (2ad37990)' \
+  && echo "$PIN_OK_OUT" | grep -q 'ok op-node v1.22.0 (f3c48c1d)' \
   && echo "$PIN_OK_OUT" | grep -q 'ok op-batcher v1.18.1 (f73158e5)' \
   && echo "$PIN_OK_OUT" | grep -q 'ok op-proposer v1.18.0 (cc9e7187)' \
-  && echo "$PIN_OK_OUT" | grep -q 'ok op-reth tag op-reth/v2.10.0 reports op-reth Version: 2.10.0 commit 65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf'; then
+  && echo "$PIN_OK_OUT" | grep -q 'ok op-reth tag op-reth/v2.11.0 reports op-reth Version: 2.11.0 commit f3c48c1da1119dcacdd824798737b26e3998a1e2'; then
   echo "PASS check-el-pins.sh accepts matching stub versions"
 else
   echo "FAIL check-el-pins.sh must exit 0 on matching stubs (ec=$PIN_OK_EC)" >&2
@@ -7574,6 +7574,12 @@ while IFS='|' read -r PIN_BAD_COMPONENT PIN_BAD_VERSION; do
   fi
 done <<'EOS'
 op-node|v1.20.2-72fcf947-1794432498
+op-node|v1.21.0-2ad37990-1795437234
+op-node|v1.22.0-2ad37990-1795708719
+op-node|v1.22.0-rc.2-f3c48c1d-1795708719
+op-node|v1.22.00-f3c48c1d-1795708719
+op-node|v1.22.1-f3c48c1d-1795708719
+op-node|v1.2.20-f3c48c1d-1795708719
 op-node|v1.21.0-65e80332-1795437234
 op-node|v1.21.0-rc.4-2ad37990-1795437234
 op-node|v1.21.00-2ad37990-1795437234
@@ -7754,9 +7760,9 @@ PIN_MIX_OLDGO_OUT="$(
 if [[ "$PIN_MIX_OLDGO_EC" -ne 0 ]] \
   && echo "$PIN_MIX_OLDGO_OUT" | grep -q 'pin mismatch' \
   && echo "$PIN_MIX_OLDGO_OUT" | grep -q 'v1.19.9'; then
-  echo "PASS check-el-pins.sh goes red on v2.10.0 op-reth paired with the D-0150 Go set"
+  echo "PASS check-el-pins.sh goes red on v2.11.0 op-reth paired with the D-0150 Go set"
 else
-  echo "FAIL v2.10.0 op-reth with the v1.19.9 Go set must fail (ec=$PIN_MIX_OLDGO_EC)" >&2
+  echo "FAIL v2.11.0 op-reth with the v1.19.9 Go set must fail (ec=$PIN_MIX_OLDGO_EC)" >&2
   echo "$PIN_MIX_OLDGO_OUT" >&2
   fail=1
 fi
@@ -7857,8 +7863,8 @@ PIN_BAD_OUT="$(pin_stub_env "$PIN_FIX/op-reth-wrong")" && PIN_BAD_EC=0 || PIN_BA
 if [[ "$PIN_BAD_EC" -ne 0 ]] \
   && echo "$PIN_BAD_OUT" | grep -q 'expected:' \
   && echo "$PIN_BAD_OUT" | grep -q 'got:' \
-  && echo "$PIN_BAD_OUT" | grep -q '2.10.0' \
-  && echo "$PIN_BAD_OUT" | grep -q '65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf' \
+  && echo "$PIN_BAD_OUT" | grep -q '2.11.0' \
+  && echo "$PIN_BAD_OUT" | grep -q 'f3c48c1da1119dcacdd824798737b26e3998a1e2' \
   && echo "$PIN_BAD_OUT" | grep -q '2.3.0-dev'; then
   echo "PASS check-el-pins.sh goes red on the v2.3.3 op-reth pin (expected vs got)"
 else
@@ -8197,6 +8203,12 @@ while IFS='|' read -r version commit; do
   fi
 done <<'EOS'
 2.9.0|72fcf9479ea7ee1105b823d23da8bf58ba58136d
+2.10.0|65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf
+2.11.0|65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf
+2.11.0-rc.1|f3c48c1da1119dcacdd824798737b26e3998a1e2
+2.11.00|f3c48c1da1119dcacdd824798737b26e3998a1e2
+2.11.1|f3c48c1da1119dcacdd824798737b26e3998a1e2
+2.1.10|f3c48c1da1119dcacdd824798737b26e3998a1e2
 2.10.0|2ad37990e12cc9d023008aeab2c036427157efdd
 2.10.0-rc.4|65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf
 2.10.00|65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf
@@ -8208,7 +8220,7 @@ PIN_MIX_NEWNODE_OUT="$(pin_stub_env "$PIN_FIX/op-reth-v280")" && PIN_MIX_NEWNODE
 if [[ "$PIN_MIX_NEWNODE_EC" -ne 0 ]] \
   && echo "$PIN_MIX_NEWNODE_OUT" | grep -q 'op-reth pin mismatch' \
   && echo "$PIN_MIX_NEWNODE_OUT" | grep -q '2.8.0'; then
-  echo "PASS check-el-pins.sh refuses new op-node v1.21.0 paired with op-reth 2.8.0"
+  echo "PASS check-el-pins.sh refuses new op-node v1.22.0 paired with op-reth 2.8.0"
 else
   echo "FAIL new op-node with old op-reth must fail (ec=$PIN_MIX_NEWNODE_EC)" >&2
   echo "$PIN_MIX_NEWNODE_OUT" >&2
@@ -8224,7 +8236,7 @@ PIN_MIX_OLDNODE_OUT="$(
 if [[ "$PIN_MIX_OLDNODE_EC" -ne 0 ]] \
   && echo "$PIN_MIX_OLDNODE_OUT" | grep -q 'op-node pin mismatch' \
   && echo "$PIN_MIX_OLDNODE_OUT" | grep -q 'v1.20.0-d6620202'; then
-  echo "PASS check-el-pins.sh refuses old op-node v1.20.0 paired with op-reth 2.10.0"
+  echo "PASS check-el-pins.sh refuses old op-node v1.20.0 paired with op-reth 2.11.0"
 else
   echo "FAIL old op-node with new op-reth must fail (ec=$PIN_MIX_OLDNODE_EC)" >&2
   echo "$PIN_MIX_OLDNODE_OUT" >&2
@@ -8289,7 +8301,7 @@ PIN_MIX_NEWRETH_OUT="$(
 if [[ "$PIN_MIX_NEWRETH_EC" -ne 0 ]] \
   && echo "$PIN_MIX_NEWRETH_OUT" | grep -q 'op-node pin mismatch' \
   && echo "$PIN_MIX_NEWRETH_OUT" | grep -q 'v1.20.1-f73158e5'; then
-  echo "PASS check-el-pins.sh refuses new op-reth 2.10.0 paired with old op-node v1.20.1"
+  echo "PASS check-el-pins.sh refuses new op-reth 2.11.0 paired with old op-node v1.20.1"
 else
   echo "FAIL new op-reth with old op-node must fail (ec=$PIN_MIX_NEWRETH_EC)" >&2
   echo "$PIN_MIX_NEWRETH_OUT" >&2
@@ -8300,7 +8312,7 @@ if [[ "$PIN_MIX_OLDRETH_EC" -ne 0 ]] \
   && echo "$PIN_MIX_OLDRETH_OUT" | grep -q 'op-reth pin mismatch' \
   && echo "$PIN_MIX_OLDRETH_OUT" | grep -q '2.8.2' \
   && echo "$PIN_MIX_OLDRETH_OUT" | grep -q '969931cdf14fc219598f0aa44d869e718236df7f'; then
-  echo "PASS check-el-pins.sh refuses new op-node v1.21.0 paired with old op-reth 2.8.2"
+  echo "PASS check-el-pins.sh refuses new op-node v1.22.0 paired with old op-reth 2.8.2"
 else
   echo "FAIL new op-node with old op-reth must fail (ec=$PIN_MIX_OLDRETH_EC)" >&2
   echo "$PIN_MIX_OLDRETH_OUT" >&2
