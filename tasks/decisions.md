@@ -1977,6 +1977,8 @@ cd /Users/steveforte/fortel2-agents && FORTEL2_ENV=.env.sepolia ./scripts/stop-a
   - The Render replica stays on op-reth v2.10.0 / op-node v1.21.0 (R-0036), one release behind, until a fortel2-replica bump is briefed and the operator decides its deploy under D-0152.
   - `$DATA_DIR/l2/op-reth.pre-v2.11.0` can be deleted once v2.11.0 has run a week clean, on or after 2026-12-11. It is an APFS clone and grows as the live datadir diverges.
   - The worker's checkout under `$TMPDIR` (`fortel2-pin211.kdTwaa`) was left in place.
+- **Update 2026-12-04, replica (replaces the first Consequence bullet above):** fortel2-replica PR #106 (R-0037, REP-2.11) merged at `e0330ff5` and the operator ran Manual Deploy with the D-0152 canary waived. Render API: deploy `dep-dc9fbsvavr4c73b4gvlg`, trigger `manual`, live 09:19:50 PT; boot log `op-reth pin ok: op-reth Version: 2.11.0 / Commit SHA: f3c48c1d…`, `snapshot: datadir already has db/; skipping restore`, `op-node pin ok: v1.22.0 commit f3c48c1d`. Planner checks through the public read: `op-reth/v2.11.0-f3c48c1d/x86_64-linux` at 09:20:52 PT; hash and state root match the sequencer at 811872, 4484780, 4484801, 4485351, 4485550, 4485910 and 4485911; head 4485551 → 4485731 → 4485911 (age 59 s at 09:26:09 PT, equal to the sequencer's safe head). Planner review of PR #106 before the merge: suite 216 tests (216/216 in CI; 5 host-guard failures and 7 Docker skips on the Mini), two own mutations red. Sequencer and replica run the same commit again. Not verified: a downgrade to v2.10.0 on the Render disk. Evidence in fortel2-replica PR #107.
+- **Update 2026-12-04, docs:** PR #317 merged as `47b9ea6`; `~/ForteL2` and `~/fortel2-agents` fast-forwarded, pin check exit 0.
 
 - Next free decision id is **D-0181**.
 
