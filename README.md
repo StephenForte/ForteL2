@@ -842,6 +842,17 @@ The EL cannot run a second HTTP listener, so the narrow write surface is a **loo
 
 **Log/block filters and nightly restart:** the allowlist includes `eth_newFilter`, `eth_newBlockFilter`, `eth_getFilterChanges`, `eth_getFilterLogs`, and `eth_uninstallFilter` (not `eth_newPendingTransactionFilter` — mempool). Filter IDs are per-node and in-memory; every sequencer restart invalidates them. After the nightly window (or any stack bounce), `eth_getFilterChanges` returning “filter not found” is **expected** — consumers must re-create filters and must not treat that as an outage.
 
+**Component versions (`fortel2_versions`, VER-1, D-0179):** the filter answers the read-only method `fortel2_versions` itself. The method is not on the allowlist and is never forwarded to the EL. The answer is built at request time from the records in `$DATA_DIR/versions/{op-reth,op-node,op-batcher,op-proposer}.json`: `{"schema": 1, "components": {...}}`, each component `{version, raw, started_at}` or `null` when there is no record.
+
+- A record is written only when a Sepolia start script actually launches that process. Re-running a start script while the pid is alive does not rewrite the record. `05-start-batcher-sepolia.sh` does rewrite it, because it stops the batcher first.
+- A filter that was already running before VER-1 must be restarted to load the method (`07-start-rpc-filter-sepolia.sh` after stopping it, or the nightly sleep/wake).
+- Public path: `https://fortel2-sequencer-rpc.onrender.com` forwards the method to this filter. The replica door `https://fortel2-replica-rpc.onrender.com` rejects it (`-32601 method not allowed: fortel2_versions`); its `/status` page reads the sequencer door.
+
+```bash
+curl -s http://127.0.0.1:9555 -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"fortel2_versions","params":[]}'
+```
+
 ```bash
 # Started automatically by start-all-sepolia.sh after the sequencer is up.
 # Standalone (sequencer already running):
