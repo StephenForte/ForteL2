@@ -1943,7 +1943,42 @@ cd /Users/steveforte/fortel2-agents && FORTEL2_ENV=.env.sepolia ./scripts/stop-a
 - **Not verified:** the `null` and `"custom"` cases on the live stack (covered by `test-helpers.sh` only; the custom batcher and proposer are not running). A rerun of a start script against a live pid was not tried on the mini.
 - **Consequence:** an already-running filter must be restarted to load the method. A component that is restarted outside its Sepolia start script keeps its old record, so the page can show a stale version until the next scripted start. A schema change needs a new `schema` number and a matching fortel2-replica change. Operator note: README → "Write RPC filter".
 
-- Next free decision id is **D-0180**.
+### D-0180 — **op-reth v2.11.0 and op-node v1.22.0, both at monorepo commit `f3c48c1d`, live on the Mac sequencer since 2026-12-04 08:47 PT (PIN-2.11, PR #316). No start-script change. A datadir clone exists again.** Operator request and go 2026-12-04; planner review and swap.
+
+- **Context:** OP published op-reth v2.11.0 and op-node v1.22.0 on 2026-12-01. Peels: `op-reth/v2.11.0` tag object 24cb801a → `f3c48c1da1119dcacdd824798737b26e3998a1e2`; `op-node/v1.22.0` tag object 0452c554 → the same commit. `op-reth/v2.11.0-rc.1` and `op-node/v1.22.0-rc.2` are on that commit too. op-node and op-reth share a commit again (they did not under D-0175).
+- **Why it is not "required" here:** the Lagoon schedule is unchanged since v2.10.0 / v1.21.0 and chain 852 is not in it. No `lagoon_time`, no `karst_time`. The operator asked for the bump. op-reth moves to upstream reth v2.8.1; op-node returns errors instead of panicking on malformed RPC responses and updates libp2p.
+- **Not taken (operator, 2026-12-04):** op-batcher v1.19.0 (at `2ad37990`) stays out of this bump; the batcher remains v1.18.1. `op-reth/v2.11.1-rc.1` (16 commits ahead; for op-reth a metrics-recorder drain and a RUSTSEC advisory fix) was not waited for.
+- **Breaking changes checked:**
+  - `--ws.origins` is now enforced by op-reth. **Planner error in the brief, corrected by the worker:** the brief said both sequencer start scripts pass `--ws.origins="*"` to op-reth. They pass it to op-geth only; the live op-reth command (`04-start-sequencer-sepolia.sh`, reth path) does not pass the flag. Worker G0: WebSocket upgrades with no Origin, with `http://127.0.0.1:8081` and with two Origin headers all return 101, with the live argv and with an explicit wildcard. The handshake table was not re-run by the planner.
+  - `--txpool.minimum-priority-fee`, `--engine.storage-worker-count`, `--engine.account-worker-count` and the four flags op-reth now rejects (`--snap.v2`, `--cpu-cores`, `--engine.prewarm-reuse`, `--debug.lazy-kzg-settings`): none is passed (worker G0; `RETH_ENGINE_PREWARM_REUSE` unset).
+  - Calls without `gas` are now capped at `--rpc.gascap`: the sequencer keeps `--rpc.gascap=60000000`.
+  - Loopback HTTP responses are no longer compressed; the metrics endpoint serves four requests at a time. Worker source inspection: no caller needs compression and nothing scrapes op-reth metrics.
+  - The `--full` startup-panic fix does not apply to the sequencer, which runs archive.
+  - `go.mod` at `f3c48c1d` says `toolchain go1.26.10`; op-node is built with `GOTOOLCHAIN=go1.26.11`.
+- **Worker gates (PIN-2.11, PR #316, on the Mini):** builds 373 s (op-reth) and 17 s (op-node), one tree `~/src/fortel2/optimism-op-reth-v2.11.0`. G1 on a scratch copy of snapshot 811872: v2.10.0 → v2.11.0 → v2.10.0 on one datadir, block 811872 hash `0x5af991c9…8ada` unchanged, proofs-history started at each step, **MAC-ROLLBACK-SAFE yes**. G2: new pair derived blocks 0–234, 235/235 matching live, L1 origins 11545587–11545735, about 5,960 QuickNode credits (estimate; billing not measured; cap 10,000 approved by the operator). Three mutation probes each turned the suite red (845/67, 909/3, 911/1).
+- **Planner review (G2 not re-run):** `test-helpers.sh` 931/0 in a scratch clone of `e77586d` (main 919/0); PASS-name diff +12, 6 renamed, 0 removed. Real binaries: new/new exits 0; live/live, new-node/live-reth and live-node/new-reth exit 1. Own mutation (`PIN_RETH_COMMIT` set back to `65e80332…`): 908/4, red. **G1 repeated independently** from a fresh extraction on ports 29545/29546/29551/29530 with `proofs init` and the sequencer profile: same hash at all three steps, head 811875, exit 0 each, no ERROR-level lines in any of the three logs, snapshot sha256 unchanged. CI 7/7. Review comment on PR #316.
+- **Live swap (planner, operator go, 2026-12-04):**
+  1. PR #316 merged as `e991b6d`. Fast-forwarded `~/ForteL2` and `~/fortel2-agents` to it.
+  2. Before: `op-reth/v2.10.0-65e80332`, head 4484751 age 0 s, safe 4484626, finalized 4484086.
+  3. `dev-sleep.sh sleep` from `~/fortel2-agents` at 08:46:43 PT, done 08:46:49; nothing listening on 9545/9546/9547/9551.
+  4. `cp -c -R` to `$DATA_DIR/l2/op-reth.pre-v2.11.0` (1,005 files, same `mdbx.dat` size). Free disk was 114 GiB. The operator's go was given on "no datadir backup"; the planner added the clone because disk now allows it.
+  5. Repointed `bin/op-reth` and `bin/op-node` to `~/src/fortel2/optimism-op-reth-v2.11.0`. `~/fortel2-agents/bin` is a symlink to `~/ForteL2/bin`, so one repoint serves both checkouts. `check-el-pins.sh` exit 0.
+  6. `wake` at 08:46:56 PT; stack up by 08:47:29 PT, head 4484780 (4484751 at 08:46:28 PT, before the stop).
+- **Verified after the swap:**
+  - Client `op-reth/v2.11.0-f3c48c1d/aarch64-macos`; op-node reports `v1.22.0-`. `fortel2_versions` on `:9555`: op-reth `v2.11.0`, op-node `v1.22.0`, op-batcher `v1.18.1`, op-proposer `v1.18.0`, `started_at` 1796402821–1796402833.
+  - op-reth log: "Launching node" 08:47:02 PT, proofs-history ExEx started and RPC overrides installed 08:47:03 PT.
+  - Head 4484787 with age 1 s at 08:47:43 PT. Safe head dropped to finalized (4484086) on restart and reached 4484801 by 08:48:35 PT. First batch tx `0xc4bf6861…2e3a` confirmed in L1 block 12270671 at 08:48:47 PT.
+  - `eth_getProof` OK at head-10, -3,000 and -100,000. `eth_estimateGas` with 55M gas returns normally.
+  - Render replica (still op-reth v2.10.0 / op-node v1.21.0) block hash and state root match at 4484700, 4484751, 4484780, 4484787 and 4484799; replica head 4484801 with age 46 s at 08:48:56 PT.
+  - Error lines after the start: op-batcher 0, op-proposer 0, op-node 1 (the usual "Sequencer encountered reset signal", also present at the 00:15 wake). op-reth: the `Unparsable size … PosixHeader` line (explained in D-0175; v2.10.0 logs it too) and two warnings (`RocksDB will not keep all files open`, `Unknown block time … chain=852 fallback=2`).
+  - Not yet seen: the first proposal after the swap (interval 8 h).
+- **Rollback:** op-reth: repoint `bin/op-reth` at `~/src/fortel2/optimism-op-reth-v2.10.0/rust/target/release/op-reth` and sleep/wake; `op-reth.pre-v2.11.0` is the backstop. op-node: `~/src/fortel2/optimism-op-node-v1.21.0/op-node/bin/op-node` (v1.21.0). Either leaves the pin check red until the pin is reverted.
+- **Consequence:**
+  - The Render replica stays on op-reth v2.10.0 / op-node v1.21.0 (R-0036), one release behind, until a fortel2-replica bump is briefed and the operator decides its deploy under D-0152.
+  - `$DATA_DIR/l2/op-reth.pre-v2.11.0` can be deleted once v2.11.0 has run a week clean, on or after 2026-12-11. It is an APFS clone and grows as the live datadir diverges.
+  - The worker's checkout under `$TMPDIR` (`fortel2-pin211.kdTwaa`) was left in place.
+
+- Next free decision id is **D-0181**.
 
 ## Template
 
