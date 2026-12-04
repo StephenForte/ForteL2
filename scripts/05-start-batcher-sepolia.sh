@@ -5,6 +5,18 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/lib.sh"
+# shellcheck disable=SC1091
+# Best-effort. Recording must not change this script's exit.
+if [[ -f "$SCRIPT_DIR/record-component-version.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "$SCRIPT_DIR/record-component-version.sh" || true
+fi
+if ! declare -F component_version_pid >/dev/null 2>&1; then
+  component_version_pid() { return 0; }
+fi
+if ! declare -F record_component_version_if_started >/dev/null 2>&1; then
+  record_component_version_if_started() { return 0; }
+fi
 
 require_bin jq
 require_sepolia_env
@@ -78,6 +90,7 @@ if [[ "${USE_CUSTOM_BATCHER:-0}" == "1" ]]; then
   # Sepolia inclusion can exceed local Anvil waits; keep waiting the same tx (no resubmit).
   CUSTOM_RECEIPT_TIMEOUT="${CUSTOM_BATCHER_RECEIPT_TIMEOUT:-10m}"
   echo "WARN: US-044 Sepolia custom-batcher demo — max ~15 min; abort → stock script." >&2
+  _ver_pid_before="$(component_version_pid op-batcher)"
   start_bg op-batcher "$CUSTOM_BATCHER_BIN" \
     -l1 "$L1_RPC_URL" \
     -l2 "$L2_RPC_URL" \
@@ -88,6 +101,7 @@ if [[ "${USE_CUSTOM_BATCHER:-0}" == "1" ]]; then
     -confirmations "$CUSTOM_CONFS" \
     -receipt-timeout "$CUSTOM_RECEIPT_TIMEOUT" \
     -wait-safe=0
+  record_component_version_if_started op-batcher op-batcher "$CUSTOM_BATCHER_BIN" "$_ver_pid_before" 1 || true
   echo "Custom Sepolia batcher started (poll=${CUSTOM_POLL}, confirmations=${CUSTOM_CONFS}, receipt-timeout=${CUSTOM_RECEIPT_TIMEOUT}). Revert: stop pid, then stock 05-start-batcher-sepolia.sh"
 else
   require_bin op-batcher
@@ -110,6 +124,8 @@ else
   if [[ "$(fortel2_el)" == "reth" ]]; then
     BATCHER_THROTTLE_FLAGS+=(--throttle.unsafe-da-bytes-lower-threshold=0)
   fi
+  _ver_pid_before="$(component_version_pid op-batcher)"
+  _ver_bin="$(command -v op-batcher)"
   start_bg op-batcher op-batcher \
     --l1-eth-rpc="$L1_RPC_URL" \
     --l2-eth-rpc="$L2_RPC_URL" \
@@ -129,6 +145,7 @@ else
     --txmgr.rebroadcast-interval="${BATCHER_REBROADCAST}" \
     ${BATCHER_THROTTLE_FLAGS[@]+"${BATCHER_THROTTLE_FLAGS[@]}"} \
     --log.level=info
+  record_component_version_if_started op-batcher op-batcher "$_ver_bin" "$_ver_pid_before" 0 || true
   echo "Sepolia batcher started (DA=${BATCHER_DA_TYPE}, batch-type=${BATCHER_BATCH_TYPE_FLAG}/${BATCHER_BATCH_TYPE}, confs=${BATCHER_CONFS}, poll=${BATCHER_POLL}, max-channel-duration=${BATCHER_CHANNEL_DURATION}). Revert to singular: BATCHER_BATCH_TYPE=singular"
 fi
 

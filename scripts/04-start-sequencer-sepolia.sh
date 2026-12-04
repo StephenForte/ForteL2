@@ -12,6 +12,18 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _CALLER_EL="${FORTEL2_EL:-}"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/lib.sh"
+# shellcheck disable=SC1091
+# Best-effort. A fixture that copies this script without the helper must still
+# refuse or start; a missing version record is not a start failure.
+if [[ -f "$SCRIPT_DIR/record-component-version.sh" ]]; then
+  source "$SCRIPT_DIR/record-component-version.sh" || true
+fi
+if ! declare -F component_version_pid >/dev/null 2>&1; then
+  component_version_pid() { return 0; }
+fi
+if ! declare -F record_component_version_if_started >/dev/null 2>&1; then
+  record_component_version_if_started() { return 0; }
+fi
 [[ -n "$_CALLER_EL" ]] && { FORTEL2_EL="$_CALLER_EL"; export FORTEL2_EL; }
 
 require_fortel2_el
@@ -120,6 +132,8 @@ if [[ "$(fortel2_el)" == "reth" ]]; then
   done < <(reth_profile_flags sequencer_faultproof)
 
   echo "Starting live op-reth (sequencer_faultproof) http :${L2_EL_HTTP_PORT} datadir=$DATADIR"
+  _ver_pid_before="$(component_version_pid op-reth)"
+  _ver_bin="$(command -v op-reth)"
   start_bg op-reth op-reth node \
     --chain="$GENESIS" \
     --datadir="$DATADIR" \
@@ -136,11 +150,14 @@ if [[ "$(fortel2_el)" == "reth" ]]; then
     --authrpc.jwtsecret="$JWT" \
     --disable-discovery \
     "${PROFILE_FLAGS[@]}"
+  record_component_version_if_started op-reth op-reth "$_ver_bin" "$_ver_pid_before" 0 || true
 
   sleep 2
 
   mkdir -p "$LIVE_SAFEDB"
   echo "Live op-node SafeDB=$LIVE_SAFEDB (sidecar \$DATA_DIR/l2/op-reth-safedb untouched)"
+  _ver_pid_before="$(component_version_pid op-node)"
+  _ver_bin="$(command -v op-node)"
   start_bg op-node op-node \
     --l1="$L1_RPC_URL" \
     --l1.rpckind="${L1_RPC_KIND}" \
@@ -163,6 +180,7 @@ if [[ "$(fortel2_el)" == "reth" ]]; then
     --rpc.enable-admin \
     --safedb.path="$LIVE_SAFEDB" \
     --log.level=info
+  record_component_version_if_started op-node op-node "$_ver_bin" "$_ver_pid_before" 0 || true
 
   wait_for_rpc "$L2_RPC_URL" "L2 op-reth"
   echo "Sepolia sequencer up (FORTEL2_EL=reth). L2 block=$(cast block-number --rpc-url "$L2_RPC_URL") chain=$(cast chain-id --rpc-url "$L2_RPC_URL")"
@@ -233,6 +251,8 @@ L1_HTTP_POLL="${SEPOLIA_L1_HTTP_POLL_INTERVAL:-12s}"
 L1_RPC_RATE_LIMIT="${SEPOLIA_L1_RPC_RATE_LIMIT:-20}"
 # Receipts-fetch kind: QuickNode is the live L1 (D-0102). Rollback: SEPOLIA_L1_RPC_KIND=standard.
 L1_RPC_KIND="${SEPOLIA_L1_RPC_KIND:-quicknode}"
+_ver_pid_before="$(component_version_pid op-node)"
+_ver_bin="$(command -v op-node)"
 start_bg op-node op-node \
   --l1="$L1_RPC_URL" \
   --l1.rpckind="${L1_RPC_KIND}" \
@@ -254,6 +274,7 @@ start_bg op-node op-node \
   --rpc.port="${L2_NODE_RPC_PORT}" \
   --rpc.enable-admin \
   --log.level=info
+record_component_version_if_started op-node op-node "$_ver_bin" "$_ver_pid_before" 0 || true
 
 wait_for_rpc "$L2_RPC_URL" "L2 op-geth"
 echo "Sepolia sequencer up. L2 block=$(cast block-number --rpc-url "$L2_RPC_URL") chain=$(cast chain-id --rpc-url "$L2_RPC_URL")"

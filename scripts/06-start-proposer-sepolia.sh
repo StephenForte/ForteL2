@@ -28,6 +28,14 @@ _FORTEL2_PROPOSER_RPC_PORT="${FORTEL2_PROPOSER_RPC_PORT:-}"
 
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/lib.sh"
+# shellcheck disable=SC1091
+# Best-effort. Recording must not change this script's exit.
+if [[ -f "$SCRIPT_DIR/record-component-version.sh" ]]; then
+  source "$SCRIPT_DIR/record-component-version.sh" || true
+fi
+if ! declare -F record_launched_proposer_version >/dev/null 2>&1; then
+  record_launched_proposer_version() { return 0; }
+fi
 
 if [[ -n "$_FORTEL2_ISOLATED_DATA_DIR" ]]; then
   restore_caller_data_dir "$_FORTEL2_ISOLATED_DATA_DIR"
@@ -150,6 +158,13 @@ start_proposer_with_retry() {
   local grace="$PROPOSER_START_GRACE_SEC"
   local backoff="${PROPOSER_START_BACKOFF_SEC:-5}"
   local start_rc
+  local pid_before=""
+  local started_at=""
+  # Reset on every entry. The already-running return leaves this at 0 so a
+  # rerun cannot record a binary that start_bg did not launch.
+  proposer_launched=0
+  proposer_launch_pid_before=""
+  proposer_launch_started_at=""
 
   while (( attempt <= max_attempts )); do
     proposer_clear_dead_pidfile
@@ -157,14 +172,22 @@ start_proposer_with_retry() {
       echo "op-proposer already running (pid $(tr -d '[:space:]' < "$PID_DIR/op-proposer.pid"))"
       return 0
     fi
+    pid_before=""
+    if [[ -f "$PID_DIR/op-proposer.pid" ]]; then
+      pid_before="$(tr -d '[:space:]' < "$PID_DIR/op-proposer.pid" 2>/dev/null || true)"
+    fi
     echo "op-proposer start attempt ${attempt}/${max_attempts} (grace ${grace}s)"
     start_rc=0
     start_bg op-proposer "${proposer_cmd[@]}" || start_rc=$?
     if (( start_rc != 0 )); then
       echo "WARN: start_bg op-proposer failed immediately (attempt ${attempt}/${max_attempts}, rc=${start_rc})" >&2
     else
+      started_at="$(date +%s 2>/dev/null || true)"
       sleep "$grace"
       if proposer_process_alive; then
+        proposer_launched=1
+        proposer_launch_pid_before="$pid_before"
+        proposer_launch_started_at="$started_at"
         echo "op-proposer survived ${grace}s post-start grace"
         return 0
       fi
@@ -325,12 +348,18 @@ if [[ "${USE_CUSTOM_PROPOSER:-0}" == "1" ]]; then
     -confirmations "$CUSTOM_CONFS"
     -receipt-timeout "$CUSTOM_RECEIPT_TIMEOUT"
   )
+  proposer_version_bin="$CUSTOM_PROPOSER_BIN"
+  proposer_version_custom=1
   start_proposer_with_retry
+  record_launched_proposer_version || true
   echo "Custom Sepolia proposer started (poll=${CUSTOM_POLL}, interval=${CUSTOM_INTERVAL}, confirmations=${CUSTOM_CONFS}). Revert: stop pid, then stock 06-start-proposer-sepolia.sh"
 else
   require_bin op-proposer
   build_stock_proposer_cmd "$GAME_FACTORY"
+  proposer_version_bin="$(command -v op-proposer)"
+  proposer_version_custom=0
   start_proposer_with_retry
+  record_launched_proposer_version || true
 
   echo "Sepolia proposer started against DisputeGameFactory=$GAME_FACTORY game-type=$PROPOSER_GAME_TYPE interval=${PROPOSER_INTERVAL} poll=${PROPOSER_POLL} txmgr receipt/rebroadcast=${PROPOSER_RECEIPT_QUERY}/${PROPOSER_REBROADCAST}"
   echo "Known-good: 'created dispute game' or 'Proposing'"

@@ -10,6 +10,10 @@ Allowlist semantics (fail closed):
   - every element of a JSON-RPC batch is checked independently
   - unknown methods (including invented eth_* names) are rejected
 
+fortel2_versions is not on the allowlist and is never forwarded. The filter
+answers it from $DATA_DIR/versions at request time (the batcher and proposer
+records appear after this process starts). A missing record is null.
+
 Env:
   L2_RPC_FILTER_LISTEN     host:port (default 127.0.0.1:9555); host must be loopback
   L2_RPC_FILTER_UPSTREAM   http(s) URL of op-geth (default http://127.0.0.1:9545)
@@ -19,6 +23,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import stat
 import sys
 import urllib.error
 import urllib.request
@@ -92,6 +98,14 @@ JSONRPC_SERVER_ERROR = -32000
 MAX_BODY_BYTES = 1_048_576  # 1 MiB
 MAX_LINE_BYTES = 8192  # chunk-size lines and trailer lines
 MAX_TRAILER_LINES = 64
+
+# Answered locally. Not a member of ALLOWED_METHODS — that set is forwarded.
+FORTEL2_VERSIONS_METHOD = "fortel2_versions"
+VERSION_COMPONENTS = ("op-reth", "op-node", "op-batcher", "op-proposer")
+VERSIONS_SCHEMA = 1
+MAX_VERSION_RECORD_BYTES = 65536
+MAX_VERSION_RAW_CHARS = 240
+_VERSION_TOKEN = re.compile(r"^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$")
 
 
 def _env(name: str, default: str = "") -> str:
@@ -328,6 +342,95 @@ def _write_json(
     handler.wfile.write(payload)
 
 
+def _is_fortel2_versions(obj: Any) -> bool:
+    """Exact method match. Params are ignored and must not select a file."""
+    return isinstance(obj, dict) and obj.get("method") == FORTEL2_VERSIONS_METHOD
+
+
+def _versions_dir() -> Optional[str]:
+    raw = os.environ.get("DATA_DIR", "")
+    if not isinstance(raw, str):
+        return None
+    raw = raw.strip()
+    if not raw or any(ch in raw for ch in ("\x00", "\n", "\r")):
+        return None
+    return os.path.join(raw, "versions")
+
+
+def _clean_version_text(value: str) -> str:
+    """Drop ANSI sequences and C0/DEL controls. The public result is one line."""
+    value = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", value)
+    value = re.sub(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?", "", value)
+    return "".join(ch for ch in value if ord(ch) >= 32 and ord(ch) != 127)
+
+
+def _version_text_leaks(value: str) -> bool:
+    return ("/" in value) or ("\\" in value) or ("://" in value) or ("@" in value)
+
+
+def _load_component_record(name: str) -> Optional[dict]:
+    """One closed-set record, or None. Never raises and never echoes a path."""
+    if name not in VERSION_COMPONENTS:
+        return None
+    directory = _versions_dir()
+    if directory is None:
+        return None
+    path = os.path.join(directory, name + ".json")
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        if info.st_size <= 0 or info.st_size > MAX_VERSION_RECORD_BYTES:
+            return None
+        with open(path, "rb") as handle:
+            blob = handle.read(MAX_VERSION_RECORD_BYTES + 1)
+    except OSError:
+        return None
+    if len(blob) > MAX_VERSION_RECORD_BYTES:
+        return None
+    try:
+        data = json.loads(blob.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    version = data.get("version")
+    raw = data.get("raw")
+    started = data.get("started_at")
+    if not isinstance(version, str) or not isinstance(raw, str):
+        return None
+    if isinstance(started, bool) or not isinstance(started, int):
+        return None
+    if started < 0 or started > 4_102_444_800:
+        return None
+    version = _clean_version_text(version).strip()
+    raw = _clean_version_text(raw).strip()
+    if len(raw) > MAX_VERSION_RAW_CHARS:
+        raw = raw[:MAX_VERSION_RAW_CHARS]
+    if version != "custom" and not _VERSION_TOKEN.fullmatch(version):
+        return None
+    if not raw or _version_text_leaks(version) or _version_text_leaks(raw):
+        return None
+    return {"version": version, "raw": raw, "started_at": started}
+
+
+def fortel2_versions_result() -> dict:
+    # Read at request time. The filter process starts before batcher/proposer.
+    try:
+        components = {name: _load_component_record(name) for name in VERSION_COMPONENTS}
+    except Exception:
+        components = {name: None for name in VERSION_COMPONENTS}
+    return {"schema": VERSIONS_SCHEMA, "components": components}
+
+
+def fortel2_versions_response(obj: dict) -> dict:
+    return {
+        "jsonrpc": "2.0",
+        "id": obj.get("id", None),
+        "result": fortel2_versions_result(),
+    }
+
+
 def handle_jsonrpc_body(body: bytes, content_type: str) -> tuple[int, bytes, str]:
     """Pure-ish entry: filter then forward. Returns (http_status, body, content_type)."""
     try:
@@ -343,21 +446,27 @@ def handle_jsonrpc_body(body: bytes, content_type: str) -> tuple[int, bytes, str
         return 200, json.dumps(rejects[0]).encode(), "application/json"
 
     if kind == "single":
+        if items and _is_fortel2_versions(items[0]):
+            return 200, json.dumps(fortel2_versions_response(items[0])).encode(), "application/json"
         reject = rejects[0]
         if reject is not None:
             return 200, json.dumps(reject).encode(), "application/json"
         return _forward(body, content_type)
 
     # Batch: if every element is allowed, forward the original body unchanged.
-    if all(r is None for r in rejects):
+    # fortel2_versions is not allowed and must not ride along on that shortcut.
+    if all(r is None for r in rejects) and not any(_is_fortel2_versions(item) for item in items):
         return _forward(body, content_type)
 
     # Mixed / all-rejected batch: check each element independently.
-    # Forward allowed calls one-by-one; synthesise errors for the rest.
-    # Preserve request order in the response array.
+    # Forward allowed calls one-by-one; answer fortel2_versions locally;
+    # synthesise errors for the rest. Preserve request order.
     out: list[Any] = []
     http_status = 200
     for item, reject in zip(items, rejects):
+        if _is_fortel2_versions(item):
+            out.append(fortel2_versions_response(item))
+            continue
         if reject is not None:
             out.append(reject)
             continue
@@ -444,6 +553,10 @@ def self_test() -> None:
     assert is_method_allowed("Eth_blockNumber") is False  # case
     assert is_method_allowed("eth_blockNumber ") is False  # whitespace
     assert is_method_allowed(None) is False
+    # Local method. Allowing it would forward it to the EL, which does not know it.
+    assert is_method_allowed(FORTEL2_VERSIONS_METHOD) is False
+    assert is_method_allowed("fortel2_versions_extra") is False
+    assert is_method_allowed("Fortel2_versions") is False
 
     kind, _items, rejects = classify_body(
         [
@@ -511,12 +624,20 @@ def self_test() -> None:
         def do_POST(self) -> None:  # noqa: N802
             n = int(self.headers.get("Content-Length", "0"))
             body = self.rfile.read(n)
-            seen.append(json.loads(body.decode()))
+            parsed_body = json.loads(body.decode())
+            seen.append(parsed_body)
+            if isinstance(parsed_body, dict) and "id" in parsed_body:
+                req_id = parsed_body["id"]
+            else:
+                req_id = 1
+            id_json = json.dumps(req_id)
             code = upstream_status["code"]
             if code == 200:
-                payload = b'{"jsonrpc":"2.0","id":1,"result":"0x1"}'
+                payload = ('{"jsonrpc":"2.0","id":' + id_json + ',"result":"0x1"}').encode()
             else:
-                payload = b'{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"busy"}}'
+                payload = (
+                    '{"jsonrpc":"2.0","id":' + id_json + ',"error":{"code":-32000,"message":"busy"}}'
+                ).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
@@ -687,6 +808,207 @@ def self_test() -> None:
     assert b"400" in smuggled.split(b"\r\n", 1)[0]
     assert b"Connection: close" in smuggled
     assert seen == []  # second POST must not reach upstream
+
+    # fortel2_versions is answered here. Zero upstream calls, including when
+    # no record exists. Records are read per request, not at startup.
+    import shutil
+    import tempfile
+
+    saved_data_dir = os.environ.get("DATA_DIR")
+    version_root = tempfile.mkdtemp(prefix="fortel2-ver1-")
+    try:
+        os.environ["DATA_DIR"] = version_root
+        seen.clear()
+        status, payload, _ctype = handle_jsonrpc_body(
+            b'{"jsonrpc":"2.0","id":0,"method":"fortel2_versions","params":["/etc/passwd"]}',
+            "application/json",
+        )
+        alone = json.loads(payload)
+        assert status == 200
+        assert seen == []
+        assert alone["id"] == 0
+        assert "error" not in alone
+        assert alone["result"]["schema"] == 1
+        assert alone["result"]["components"] == {
+            "op-reth": None,
+            "op-node": None,
+            "op-batcher": None,
+            "op-proposer": None,
+        }
+        assert "/etc/passwd" not in payload.decode()
+
+        # Case / whitespace / prefix traps stay rejected and unforwarded.
+        seen.clear()
+        status, payload, _ctype = handle_jsonrpc_body(
+            b'{"jsonrpc":"2.0","id":4,"method":"fortel2_versions_extra","params":[]}',
+            "application/json",
+        )
+        assert json.loads(payload)["error"]["code"] == JSONRPC_METHOD_NOT_FOUND
+        assert seen == []
+        status, payload, _ctype = handle_jsonrpc_body(
+            b'{"jsonrpc":"2.0","id":1,"method":"eth_evilMustFail","params":[]}',
+            "application/json",
+        )
+        assert json.loads(payload)["error"]["message"].startswith("method not allowed:")
+        assert seen == []
+
+        record_dir = os.path.join(version_root, "versions")
+        os.makedirs(record_dir)
+        started = 1_700_000_000
+        clean_records = {
+            "op-reth": {
+                "version": "v2.10.0",
+                "raw": "op-reth Version: 2.10.0 Commit SHA: 65e803329acd2bfd6fca0b3ff2012f7c55aa1bdf",
+                "started_at": started,
+            },
+            "op-node": {
+                "version": "v1.21.0",
+                "raw": "op-node version v1.21.0-2ad37990-1795437234",
+                "started_at": started + 1,
+            },
+            "op-batcher": {
+                "version": "v1.18.1",
+                "raw": "op-batcher version v1.18.1-f73158e5-1793585300",
+                "started_at": started + 2,
+            },
+            "op-proposer": {
+                "version": "v1.18.0",
+                "raw": "op-proposer version v1.18.0-cc9e7187-1795615638",
+                "started_at": started + 3,
+            },
+        }
+        for name, record in clean_records.items():
+            with open(os.path.join(record_dir, name + ".json"), "w", encoding="utf-8") as handle:
+                json.dump(record, handle)
+        seen.clear()
+        status, payload, _ctype = handle_jsonrpc_body(
+            json.dumps(
+                {"jsonrpc": "2.0", "id": "abc", "method": "fortel2_versions", "params": []}
+            ).encode(),
+            "application/json",
+        )
+        sample = json.loads(payload)
+        assert status == 200 and seen == []
+        assert sample["id"] == "abc"
+        assert sample["result"] == {"schema": 1, "components": clean_records}
+        assert version_root not in payload.decode()
+        print("fortel2_versions sample " + json.dumps(sample["result"]), flush=True)
+
+        # Newline, ANSI, and 10 kB come back capped and without controls.
+        dirty_raw = (
+            "op-node version v1.21.0-2ad37990-1795437234\n\x1b[31mRED\x1b[0m" + ("A" * 10000)
+        )
+        with open(os.path.join(record_dir, "op-node.json"), "w", encoding="utf-8") as handle:
+            json.dump(
+                {"version": "v1.21.0", "raw": dirty_raw, "started_at": started + 1},
+                handle,
+            )
+        status, payload, _ctype = handle_jsonrpc_body(
+            b'{"jsonrpc":"2.0","id":3,"method":"fortel2_versions","params":[]}',
+            "application/json",
+        )
+        dirty = json.loads(payload)["result"]["components"]["op-node"]
+        assert dirty is not None
+        assert "\n" not in dirty["raw"] and "\x1b" not in dirty["raw"] and "[31m" not in dirty["raw"]
+        assert len(dirty["raw"]) <= MAX_VERSION_RAW_CHARS
+        assert dirty["raw"].startswith("op-node version v1.21.0-2ad37990-1795437234")
+        assert dirty["version"] == "v1.21.0"
+        assert seen == []
+
+        # Oversized, malformed, path-bearing, unreadable, and wrong-typed records are null.
+        with open(os.path.join(record_dir, "op-batcher.json"), "wb") as handle:
+            handle.write(b"x" * (MAX_VERSION_RECORD_BYTES + 50))
+        with open(os.path.join(record_dir, "op-proposer.json"), "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "version": "v1.18.0",
+                    "raw": "/Users/notshown/op-proposer",
+                    "started_at": started,
+                },
+                handle,
+            )
+        body_text = json.loads(
+            handle_jsonrpc_body(
+                b'{"jsonrpc":"2.0","id":3,"method":"fortel2_versions","params":[]}',
+                "application/json",
+            )[1].decode()
+        )
+        assert body_text["result"]["components"]["op-batcher"] is None
+        assert body_text["result"]["components"]["op-proposer"] is None
+        assert "/Users/notshown" not in json.dumps(body_text)
+        assert body_text["result"]["components"]["op-reth"]["version"] == "v2.10.0"
+
+        with open(os.path.join(record_dir, "op-node.json"), "w", encoding="utf-8") as handle:
+            handle.write("{")
+        with open(os.path.join(record_dir, "op-reth.json"), "w", encoding="utf-8") as handle:
+            json.dump({"version": "v2.10.0", "raw": "op-reth", "started_at": True}, handle)
+        os.chmod(os.path.join(record_dir, "op-proposer.json"), 0)
+        body_text = json.loads(
+            handle_jsonrpc_body(
+                b'{"jsonrpc":"2.0","id":3,"method":"fortel2_versions","params":[]}',
+                "application/json",
+            )[1].decode()
+        )
+        assert body_text["result"]["components"]["op-node"] is None
+        assert body_text["result"]["components"]["op-reth"] is None
+        assert body_text["result"]["components"]["op-proposer"] is None
+        os.chmod(os.path.join(record_dir, "op-proposer.json"), 0o644)
+
+        # Batch forwards the allowlisted call once and keeps both ids.
+        seen.clear()
+        status, payload, _ctype = handle_jsonrpc_body(
+            json.dumps(
+                [
+                    {"jsonrpc": "2.0", "id": 11, "method": "eth_blockNumber", "params": []},
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 22,
+                        "method": "fortel2_versions",
+                        "params": [{"pick": "/etc/passwd"}],
+                    },
+                ]
+            ).encode(),
+            "application/json",
+        )
+        batch = json.loads(payload)
+        assert status == 200
+        assert isinstance(batch, list) and len(batch) == 2
+        assert len(seen) == 1 and seen[0]["method"] == "eth_blockNumber" and seen[0]["id"] == 11
+        assert batch[0]["id"] == 11 and batch[0]["result"] == "0x1"
+        assert batch[1]["id"] == 22 and batch[1]["result"]["schema"] == 1
+        assert "/etc/passwd" not in payload.decode()
+
+        # The local call first still forwards exactly the one allowlisted method.
+        seen.clear()
+        status, payload, _ctype = handle_jsonrpc_body(
+            json.dumps(
+                [
+                    {"jsonrpc": "2.0", "id": 5, "method": "fortel2_versions", "params": []},
+                    {"jsonrpc": "2.0", "id": 6, "method": "eth_chainId", "params": []},
+                ]
+            ).encode(),
+            "application/json",
+        )
+        ordered = json.loads(payload)
+        assert status == 200 and len(seen) == 1 and seen[0]["method"] == "eth_chainId"
+        assert ordered[0]["id"] == 5 and ordered[1]["id"] == 6 and ordered[1]["result"] == "0x1"
+
+        # Unset DATA_DIR is an empty answer, not an error.
+        os.environ.pop("DATA_DIR", None)
+        seen.clear()
+        status, payload, _ctype = handle_jsonrpc_body(
+            b'{"jsonrpc":"2.0","id":9,"method":"fortel2_versions","params":[]}',
+            "application/json",
+        )
+        empty = json.loads(payload)
+        assert status == 200 and seen == []
+        assert all(value is None for value in empty["result"]["components"].values())
+    finally:
+        shutil.rmtree(version_root, ignore_errors=True)
+        if saved_data_dir is None:
+            os.environ.pop("DATA_DIR", None)
+        else:
+            os.environ["DATA_DIR"] = saved_data_dir
 
     filt.shutdown()
     up.shutdown()
