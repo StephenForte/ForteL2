@@ -3,11 +3,11 @@
 # Mini-only for a green live run (darwin/arm64 builds). CI covers the red
 # path via stubs in scripts/test-helpers.sh — GitHub runners have no pin.
 #
-# Sequencer pins span three commits. Release tag objects peel as follows:
+# Sequencer pins span four commits. Release tag objects peel as follows:
 #   op-node/v1.22.0      0452c554 -> f3c48c1da1119dcacdd824798737b26e3998a1e2
 #   op-node/v1.22.0-rc.2 361e1e14 -> same commit
-#   op-reth/v2.11.0      24cb801a -> f3c48c1da1119dcacdd824798737b26e3998a1e2
-#   op-reth/v2.11.0-rc.1 cd830eb9 -> same commit
+#   op-reth/v2.12.0      4f5cb465 -> 1f6ece6047a088756618670394508505591cfcc6
+#   op-reth/v2.12.0-rc.1 d1e71744 -> same commit
 #   op-proposer/v1.18.0      4939b2ab -> cc9e7187bc839ffcef2adbebc88bdbe806daa76a
 #   op-proposer/v1.18.0-rc.2 ae1268e1 -> same commit cc9e7187bc839ffcef2adbebc88bdbe806daa76a
 #   op-batcher/v1.18.1   0610ae13 -> rc.1 tag f453c3d7 -> f73158e5e2437f879801cdc21c63a2baccdc28e7
@@ -15,9 +15,9 @@
 #   op-node version v1.22.0-f3c48c1d-1795708719
 #   op-batcher version v1.18.1-f73158e5-1793585300
 #   op-proposer version v1.18.0-cc9e7187-1795615638
-#   op-reth Version: 2.11.0
-#   Commit SHA: f3c48c1da1119dcacdd824798737b26e3998a1e2
-#   Build Timestamp: 2026-11-26T15:58:39Z
+#   op-reth Version: 2.12.0
+#   Commit SHA: 1f6ece6047a088756618670394508505591cfcc6
+#   Build Timestamp: 2026-12-07T21:18:44Z
 #   Build Features: unknown
 #   Build Profile: release
 # Each Go release version must immediately precede its own commit.
@@ -33,8 +33,8 @@ PIN_OP_BATCHER_VERSION='v1.18.1'
 PIN_OP_BATCHER_COMMIT='f73158e5'
 PIN_OP_PROPOSER_VERSION='v1.18.0'
 PIN_OP_PROPOSER_COMMIT='cc9e7187'
-PIN_RETH_VERSION='2.11.0'
-PIN_RETH_COMMIT='f3c48c1da1119dcacdd824798737b26e3998a1e2'
+PIN_RETH_VERSION='2.12.0'
+PIN_RETH_COMMIT='1f6ece6047a088756618670394508505591cfcc6'
 
 FORTEL2_EL="${FORTEL2_EL:-geth}"
 OP_NODE_BIN="${OP_NODE_BIN:-$BIN_DIR/op-node}"
@@ -165,5 +165,5 @@ fi
 echo "ok op-node ${PIN_OP_NODE_VERSION} (${PIN_OP_NODE_COMMIT})"
 echo "ok op-batcher ${PIN_OP_BATCHER_VERSION} (${PIN_OP_BATCHER_COMMIT})"
 echo "ok op-proposer ${PIN_OP_PROPOSER_VERSION} (${PIN_OP_PROPOSER_COMMIT})"
-echo "ok op-reth tag op-reth/v2.11.0 reports op-reth Version: ${PIN_RETH_VERSION} commit ${PIN_RETH_COMMIT}"
+echo "ok op-reth tag op-reth/v${PIN_RETH_VERSION} reports op-reth Version: ${PIN_RETH_VERSION} commit ${PIN_RETH_COMMIT}"
 echo "ok FORTEL2_EL=${FORTEL2_EL}"
