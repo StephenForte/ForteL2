@@ -2006,7 +2006,7 @@ cd /Users/steveforte/fortel2-agents && FORTEL2_ENV=.env.sepolia ./scripts/stop-a
 - **Rollback:** repoint `bin/op-reth` at `~/src/fortel2/optimism-op-reth-v2.11.0/rust/target/release/op-reth` and sleep/wake; `op-reth.pre-v2.12.0` is the backstop. The pin check stays red until the pin is reverted. The `optimism-op-reth-v2.11.0` tree also holds the live op-node: do not delete it.
 - **Consequence:**
   - The Render replica stays on op-reth v2.11.0 / op-node v1.22.0 (R-0037), one op-reth release behind, until REP-2.12 in fortel2-replica (operator chose same wave, 2026-12-10) and its deploy under D-0152.
-  - Two datadir clones now exist. `op-reth.pre-v2.11.0` may be deleted on or after 2026-12-11; `op-reth.pre-v2.12.0` once v2.12.0 has run a week clean, on or after 2026-12-17.
+  - `op-reth.pre-v2.11.0` deleted 2026-12-10 07:14:52 PT on the operator's instruction (one day before the D-0180 date; v2.12.0 had been live 8 min with its own clone). The live node held no file in it (`lsof` on the op-reth pid: 0). Free disk 89 → 102 GiB; head 4741204 age 0 s right after. `op-reth.pre-v2.12.0` is now the only datadir clone; delete it once v2.12.0 has run a week clean, on or after 2026-12-17.
   - The worker's checkout under `$TMPDIR` (`fortel2-pin212.Mvpe7u`) was left in place; it holds no secrets (QuickNode URLs redacted).
 
 - Next free decision id is **D-0182**.
