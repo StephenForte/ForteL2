@@ -10,10 +10,12 @@
 #   op-reth/v2.12.0-rc.1 d1e71744 -> same commit
 #   op-proposer/v1.18.0      4939b2ab -> cc9e7187bc839ffcef2adbebc88bdbe806daa76a
 #   op-proposer/v1.18.0-rc.2 ae1268e1 -> same commit cc9e7187bc839ffcef2adbebc88bdbe806daa76a
-#   op-batcher/v1.18.1   0610ae13 -> rc.1 tag f453c3d7 -> f73158e5e2437f879801cdc21c63a2baccdc28e7
+#   op-batcher/v1.19.1       tag object 05856b9f -> 9d19e7e98e98cd1eec32587a302d974f20c450bc
+#   op-batcher/v1.19.1-rc.1  tag object b13b1e34 -> same commit 9d19e7e98e98cd1eec32587a302d974f20c450bc
+#   op-batcher/v1.19.0       tag object 08afadbd -> 2ad37990e12cc9d023008aeab2c036427157efdd (skipped; must fail)
 # Measured --version lines:
 #   op-node version v1.22.0-f3c48c1d-1795708719
-#   op-batcher version v1.18.1-f73158e5-1793585300
+#   op-batcher version v1.19.1-9d19e7e9-1796063181
 #   op-proposer version v1.18.0-cc9e7187-1795615638
 #   op-reth Version: 2.12.0
 #   Commit SHA: 1f6ece6047a088756618670394508505591cfcc6
@@ -29,8 +31,8 @@ source "$SCRIPT_DIR/lib.sh"
 # Pin measured version/commit pairs, not annotated tag objects.
 PIN_OP_NODE_VERSION='v1.22.0'
 PIN_OP_NODE_COMMIT='f3c48c1d'
-PIN_OP_BATCHER_VERSION='v1.18.1'
-PIN_OP_BATCHER_COMMIT='f73158e5'
+PIN_OP_BATCHER_VERSION='v1.19.1'
+PIN_OP_BATCHER_COMMIT='9d19e7e9'
 PIN_OP_PROPOSER_VERSION='v1.18.0'
 PIN_OP_PROPOSER_COMMIT='cc9e7187'
 PIN_RETH_VERSION='2.12.0'
@@ -133,12 +135,12 @@ if ! echo "$NODE_VER" | grep -qE "v1\\.22\\.0-${PIN_OP_NODE_COMMIT}([^0-9A-Za-z]
     "$(oneline "$NODE_VER")"
 fi
 
-# v1.18.1-<commit> as one adjacent match, not v1.18.10 and not v1.18.1-rc.1.
-# The rc tag is on f73158e5, so a version prefix plus a separate commit grep
-# would accept "v1.18.1-rc.1-f73158e5-…". The measured line is
-# v1.18.1-f73158e5-<unix>. The version is written here, next to the commit,
+# v1.19.1-<commit> as one adjacent match, not v1.19.10 and not v1.19.1-rc.1.
+# The rc tag is on 9d19e7e9, so a version prefix plus a separate commit grep
+# would accept "v1.19.1-rc.1-9d19e7e9-…". The measured line is
+# v1.19.1-9d19e7e9-<unix>. The version is written here, next to the commit,
 # because PIN_OP_BATCHER_VERSION alone does not drive this match.
-if ! echo "$BATCHER_VER" | grep -qE "v1\\.18\\.1-${PIN_OP_BATCHER_COMMIT}([^0-9A-Za-z]|\$)"; then
+if ! echo "$BATCHER_VER" | grep -qE "v1\\.19\\.1-${PIN_OP_BATCHER_COMMIT}([^0-9A-Za-z]|\$)"; then
   fail_mismatch "op-batcher" \
     "${PIN_OP_BATCHER_VERSION} (${PIN_OP_BATCHER_COMMIT})" \
     "$(oneline "$BATCHER_VER")"
