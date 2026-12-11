@@ -7213,15 +7213,15 @@ if grep -q "PIN_RETH_VERSION='2.12.0'" "$PIN_CHECK" \
   && grep -q "PIN_OP_NODE_VERSION='v1.22.0'" "$PIN_CHECK" \
   && grep -q "PIN_OP_NODE_COMMIT='f3c48c1d'" "$PIN_CHECK" \
   && grep -Fq 'v1\\.22\\.0-${PIN_OP_NODE_COMMIT}' "$PIN_CHECK" \
-  && grep -q "PIN_OP_BATCHER_VERSION='v1.18.1'" "$PIN_CHECK" \
-  && grep -q "PIN_OP_BATCHER_COMMIT='f73158e5'" "$PIN_CHECK" \
-  && grep -Fq 'v1\\.18\\.1-${PIN_OP_BATCHER_COMMIT}' "$PIN_CHECK" \
+  && grep -q "PIN_OP_BATCHER_VERSION='v1.19.1'" "$PIN_CHECK" \
+  && grep -q "PIN_OP_BATCHER_COMMIT='9d19e7e9'" "$PIN_CHECK" \
+  && grep -Fq 'v1\\.19\\.1-${PIN_OP_BATCHER_COMMIT}' "$PIN_CHECK" \
   && grep -q "PIN_OP_PROPOSER_VERSION='v1.18.0'" "$PIN_CHECK" \
   && grep -q "PIN_OP_PROPOSER_COMMIT='cc9e7187'" "$PIN_CHECK" \
   && grep -Fq 'v1\\.18\\.0-${PIN_OP_PROPOSER_COMMIT}' "$PIN_CHECK"; then
-  echo "PASS check-el-pins.sh pins op-reth Version 2.12.0 / 1f6ece60, op-node v1.22.0 at f3c48c1d, op-batcher v1.18.1 at f73158e5, op-proposer v1.18.0 at cc9e7187"
+  echo "PASS check-el-pins.sh pins op-reth Version 2.12.0 / 1f6ece60, op-node v1.22.0 at f3c48c1d, op-batcher v1.19.1 at 9d19e7e9, op-proposer v1.18.0 at cc9e7187"
 else
-  echo "FAIL check-el-pins.sh must pin 2.12.0 / 1f6ece6047a088756618670394508505591cfcc6 / op-node v1.22.0 at f3c48c1d (adjacent v1.22.0-commit match) / op-batcher v1.18.1 at f73158e5 (adjacent v1.18.1-commit match) / op-proposer v1.18.0 at cc9e7187 (adjacent v1.18.0-commit match)" >&2
+  echo "FAIL check-el-pins.sh must pin 2.12.0 / 1f6ece6047a088756618670394508505591cfcc6 / op-node v1.22.0 at f3c48c1d (adjacent v1.22.0-commit match) / op-batcher v1.19.1 at 9d19e7e9 (adjacent v1.19.1-commit match) / op-proposer v1.18.0 at cc9e7187 (adjacent v1.18.0-commit match)" >&2
   fail=1
 fi
 if grep -q 'file -L' "$PIN_CHECK"; then
@@ -7273,7 +7273,38 @@ echo "op-node version v1.20.1-rc.1-f73158e5-1793585300"
 EOS
 cat > "$PIN_FIX/op-batcher" <<'EOS'
 #!/bin/sh
+echo "op-batcher version v1.19.1-9d19e7e9-1796063181"
+EOS
+# Previous accept path. Required failure: v1.18.1 at f73158e5.
+cat > "$PIN_FIX/op-batcher-v1181" <<'EOS'
+#!/bin/sh
 echo "op-batcher version v1.18.1-f73158e5-1793585300"
+EOS
+# rc.1 tag is on 9d19e7e9. A "v1.19.1" prefix plus a commit grep accepts this.
+cat > "$PIN_FIX/op-batcher-v1191-rc" <<'EOS'
+#!/bin/sh
+echo "op-batcher version v1.19.1-rc.1-9d19e7e9-1796063181"
+EOS
+# Would pass a naive "v1.19.1" prefix grep. Commit is the real one.
+cat > "$PIN_FIX/op-batcher-v1191-prefix" <<'EOS'
+#!/bin/sh
+echo "op-batcher version v1.19.10-9d19e7e9-1796063181"
+EOS
+# Right version, the previous batcher commit. A version-only check would accept this.
+cat > "$PIN_FIX/op-batcher-v1191-cmt" <<'EOS'
+#!/bin/sh
+echo "op-batcher version v1.19.1-f73158e5-1796063181"
+EOS
+# Skipped release. Required failure: v1.19.0 at 2ad37990. The unix suffix is
+# not a measured build; the match rejects the version-commit pair either way.
+cat > "$PIN_FIX/op-batcher-v1190" <<'EOS'
+#!/bin/sh
+echo "op-batcher version v1.19.0-2ad37990-0"
+EOS
+# Unescaped dots in v1.19.1 match v1x19x1. The version is a literal.
+cat > "$PIN_FIX/op-batcher-v1191-dots" <<'EOS'
+#!/bin/sh
+echo "op-batcher version v1x19x1-9d19e7e9-1796063181"
 EOS
 # Previous accept path. Required failure: v1.18.0 at d6620202.
 cat > "$PIN_FIX/op-batcher-v1180" <<'EOS'
@@ -7510,6 +7541,9 @@ chmod +x "$PIN_FIX/op-node" "$PIN_FIX/op-node-v1200" \
   "$PIN_FIX/op-node-v1201-cmt" "$PIN_FIX/op-node-v1201-prefix" \
   "$PIN_FIX/op-node-v1201-rc" \
   "$PIN_FIX/op-batcher" "$PIN_FIX/op-proposer" \
+  "$PIN_FIX/op-batcher-v1181" "$PIN_FIX/op-batcher-v1191-rc" \
+  "$PIN_FIX/op-batcher-v1191-prefix" "$PIN_FIX/op-batcher-v1191-cmt" \
+  "$PIN_FIX/op-batcher-v1190" "$PIN_FIX/op-batcher-v1191-dots" \
   "$PIN_FIX/op-batcher-v1180" "$PIN_FIX/op-batcher-v1181-cmt" \
   "$PIN_FIX/op-batcher-v1181-prefix" "$PIN_FIX/op-batcher-v1181-rc" \
   "$PIN_FIX/op-batcher-v1174" "$PIN_FIX/op-batcher-v1180-cmt" \
@@ -7536,7 +7570,7 @@ pin_stub_env() {
 PIN_OK_OUT="$(pin_stub_env "$PIN_FIX/op-reth")" && PIN_OK_EC=0 || PIN_OK_EC=$?
 if [[ "$PIN_OK_EC" -eq 0 ]] \
   && echo "$PIN_OK_OUT" | grep -q 'ok op-node v1.22.0 (f3c48c1d)' \
-  && echo "$PIN_OK_OUT" | grep -q 'ok op-batcher v1.18.1 (f73158e5)' \
+  && echo "$PIN_OK_OUT" | grep -q 'ok op-batcher v1.19.1 (9d19e7e9)' \
   && echo "$PIN_OK_OUT" | grep -q 'ok op-proposer v1.18.0 (cc9e7187)' \
   && echo "$PIN_OK_OUT" | grep -q 'ok op-reth tag op-reth/v2.12.0 reports op-reth Version: 2.12.0 commit 1f6ece6047a088756618670394508505591cfcc6'; then
   echo "PASS check-el-pins.sh accepts matching stub versions"
@@ -7545,6 +7579,51 @@ else
   echo "$PIN_OK_OUT" >&2
   fail=1
 fi
+# v1.19.1 lookalikes and the previous accept line. Each must fail on its own.
+pin_batcher_must_fail() {
+  local stub="$1" needle="$2" pass_name="$3" fail_name="$4"
+  local out ec
+  out="$(
+    OP_NODE_BIN="$PIN_FIX/op-node" \
+    OP_BATCHER_BIN="$stub" \
+    OP_PROPOSER_BIN="$PIN_FIX/op-proposer" \
+    OP_RETH_BIN="$PIN_FIX/op-reth" \
+      "$PIN_CHECK" 2>&1
+  )" && ec=0 || ec=$?
+  if [[ "$ec" -ne 0 ]] \
+    && echo "$out" | grep -q 'op-batcher pin mismatch' \
+    && echo "$out" | grep -Fq "$needle"; then
+    echo "PASS $pass_name"
+  else
+    echo "FAIL $fail_name (ec=$ec)" >&2
+    echo "$out" >&2
+    fail=1
+  fi
+}
+pin_batcher_must_fail "$PIN_FIX/op-batcher-v1181" \
+  'got: op-batcher version v1.18.1-f73158e5-1793585300' \
+  'check-el-pins.sh goes red on the previous op-batcher pin (v1.18.1-f73158e5)' \
+  'a v1.18.1-f73158e5 op-batcher must fail the pin check'
+pin_batcher_must_fail "$PIN_FIX/op-batcher-v1191-rc" \
+  'got: op-batcher version v1.19.1-rc.1-9d19e7e9-1796063181' \
+  'check-el-pins.sh refuses v1.19.1-rc.1 on the same commit 9d19e7e9' \
+  'v1.19.1-rc.1 at 9d19e7e9 must fail the pin check'
+pin_batcher_must_fail "$PIN_FIX/op-batcher-v1191-prefix" \
+  'got: op-batcher version v1.19.10-9d19e7e9-1796063181' \
+  'check-el-pins.sh refuses a v1.19.10 prefix match (not a bare v1.19.1 grep)' \
+  'check-el-pins.sh must not accept v1.19.10 as the v1.19.1 pin'
+pin_batcher_must_fail "$PIN_FIX/op-batcher-v1191-cmt" \
+  'got: op-batcher version v1.19.1-f73158e5-1796063181' \
+  'check-el-pins.sh goes red on v1.19.1 at the previous batcher commit (f73158e5)' \
+  'a v1.19.1-f73158e5 op-batcher must fail the pin check'
+pin_batcher_must_fail "$PIN_FIX/op-batcher-v1190" \
+  'got: op-batcher version v1.19.0-2ad37990-0' \
+  'check-el-pins.sh goes red on the skipped op-batcher pin (v1.19.0-2ad37990)' \
+  'a v1.19.0-2ad37990 op-batcher must fail the pin check'
+pin_batcher_must_fail "$PIN_FIX/op-batcher-v1191-dots" \
+  'got: op-batcher version v1x19x1-9d19e7e9-1796063181' \
+  'check-el-pins.sh refuses v1x19x1 (version dots are literal)' \
+  'v1x19x1 must not match the v1.19.1 pin'
 # Previous good stubs and release lookalikes must each fail independently.
 while IFS='|' read -r PIN_BAD_COMPONENT PIN_BAD_VERSION; do
   printf '#!/bin/sh\necho "%s version %s"\n' "$PIN_BAD_COMPONENT" "$PIN_BAD_VERSION" > "$PIN_FIX/release-lookalike"
