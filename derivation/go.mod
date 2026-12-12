@@ -1,6 +1,6 @@
 module github.com/StephenForte/ForteL2/derivation
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/StephenForte/ForteL2/batcher v0.0.0-00010101000000-000000000000
