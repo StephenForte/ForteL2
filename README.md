@@ -928,7 +928,7 @@ FORTEL2_ENV=.env.sepolia ./scripts/status.sh
 Before naming any L1 provider for a derivation catch-up, run the D-0123 gate and paste its output. The URL comes from `L1_PREFLIGHT_RPC_URL` / `L1_RPC_URL` / a prompt — never argv (`ps` exposes it):
 
 ```bash
-./scripts/l1-provider-preflight.sh --l1.rpckind=quicknode --from-l1=<current L1 origin>
+./scripts/l1-provider-preflight.sh --l1.rpckind=standard --from-l1=<current L1 origin>
 ```
 
 Optional later: `L1_BEACON_URL` if you leave calldata DA / beacon-ignore (not required for 2d).
@@ -945,7 +945,7 @@ Optional later: `L1_BEACON_URL` if you leave calldata DA / beacon-ignore (not re
 | Proposer poll | `120s` | `SEPOLIA_PROPOSER_POLL_INTERVAL` |
 | Proposer txmgr receipt / rebroadcast / resubmission | `36s` / `36s` / `72s` | `SEPOLIA_PROPOSER_TXMGR_*` / `SEPOLIA_PROPOSER_RESUBMISSION_TIMEOUT` |
 | Mac op-node L1 HTTP poll / rate limit | `12s` / `20` rps | `SEPOLIA_L1_HTTP_POLL_INTERVAL` / `SEPOLIA_L1_RPC_RATE_LIMIT` |
-| Mac op-node L1 RPC kind | `quicknode` | `SEPOLIA_L1_RPC_KIND` (rollback: `standard`) |
+| Mac op-node L1 RPC kind | `standard` | `SEPOLIA_L1_RPC_KIND` selects the receipt method. Keep `standard` on QuickNode (D-0183). |
 | Funding-gate second-opinion L1 | PublicNode (one-shot at the pinned block; **not** serving traffic — D-0106) | `SEPOLIA_L1_CORROBORATION_RPC_URL` (explicit same-origin as `L1_RPC_URL` is refused; unset default is `https://ethereum-sepolia-rpc.publicnode.com`, falling back to `https://rpc.sepolia.org` when that origin is also L1) |
 | Challenger HTTP poll / min update | `300s` / `300s` | `SEPOLIA_CHALLENGER_HTTP_POLL_INTERVAL` / `SEPOLIA_CHALLENGER_MIN_UPDATE_INTERVAL` (binary defaults `12s` / `0s`; safe vs `FAULT_GAME_MAX_CLOCK_DURATION=7200`) |
 | Challenger max concurrency | `1` | `SEPOLIA_CHALLENGER_MAX_CONCURRENCY` (binary default = NumCPU) |

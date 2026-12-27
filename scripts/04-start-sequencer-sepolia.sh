@@ -125,7 +125,7 @@ if [[ "$(fortel2_el)" == "reth" ]]; then
   L1_CONFS="${SEPOLIA_VERIFIER_L1_CONFS:-1}"
   L1_HTTP_POLL="${SEPOLIA_L1_HTTP_POLL_INTERVAL:-12s}"
   L1_RPC_RATE_LIMIT="${SEPOLIA_L1_RPC_RATE_LIMIT:-20}"
-  L1_RPC_KIND="${SEPOLIA_L1_RPC_KIND:-quicknode}"
+  L1_RPC_KIND="${SEPOLIA_L1_RPC_KIND:-standard}"
   PROFILE_FLAGS=()
   while IFS= read -r f; do
     [[ -n "$f" ]] && PROFILE_FLAGS+=("$f")
@@ -249,8 +249,8 @@ L1_CONFS="${SEPOLIA_VERIFIER_L1_CONFS:-1}"
 # Credit-budget: explicit tip poll + soft self-throttle on L1 RPC (requests/sec).
 L1_HTTP_POLL="${SEPOLIA_L1_HTTP_POLL_INTERVAL:-12s}"
 L1_RPC_RATE_LIMIT="${SEPOLIA_L1_RPC_RATE_LIMIT:-20}"
-# Receipts-fetch kind: QuickNode is the live L1 (D-0102). Rollback: SEPOLIA_L1_RPC_KIND=standard.
-L1_RPC_KIND="${SEPOLIA_L1_RPC_KIND:-quicknode}"
+# D-0183: use standard receipts even on QuickNode.
+L1_RPC_KIND="${SEPOLIA_L1_RPC_KIND:-standard}"
 _ver_pid_before="$(component_version_pid op-node)"
 _ver_bin="$(command -v op-node)"
 start_bg op-node op-node \

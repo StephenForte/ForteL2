@@ -32,7 +32,7 @@ Refuses:
 
 Default sidecar ports: HTTP 19845, auth 19851, op-node 19847.
 L1: export L1_RPC_URL only (QuickNode). Do not export FORTEL2_ENV.
-    --l1.rpckind defaults to quicknode (SPIKE_L1_RPC_KIND / SEPOLIA_L1_RPC_KIND).
+    --l1.rpckind defaults to standard (SPIKE_L1_RPC_KIND / SEPOLIA_L1_RPC_KIND).
 Oracle: https://fortel2-replica-rpc.onrender.com (eth_getBlockByNumber only)
 EOF
 }
@@ -190,9 +190,8 @@ case "${L1_RPC_URL:-}" in
 esac
 assert_remote_l1_rpc_url "$L1_RPC_URL" "L1_RPC_URL"
 
-# Live Sepolia sequencer uses quicknode (D-0102 / D-0105). PublicNode answers
-# eth_getBlockByNumber but returns 0 receipts — derivation cannot start.
-L1_RPC_KIND="${SPIKE_L1_RPC_KIND:-${SEPOLIA_L1_RPC_KIND:-quicknode}}"
+# Match the live sequencer receipt method unless the spike overrides it (D-0183).
+L1_RPC_KIND="${SPIKE_L1_RPC_KIND:-${SEPOLIA_L1_RPC_KIND:-standard}}"
 
 l1_is_publicnode() {
   case "${1:-}" in
@@ -204,7 +203,7 @@ l1_is_publicnode() {
 if [[ "$PREFLIGHT" -eq 1 ]]; then
   echo "preflight ok: rollup=$ROLLUP l2=852 sidecar=:$SPIKE_EL_HTTP_PORT/:$SPIKE_EL_AUTH_PORT/:$SPIKE_NODE_RPC_PORT"
   echo "datadir=$SPIKE_DATADIR (not $LIVE_GETH_DATADIR)"
-  echo "l1.rpckind=${L1_RPC_KIND} (SPIKE_L1_RPC_KIND / SEPOLIA_L1_RPC_KIND, default quicknode)"
+  echo "l1.rpckind=${L1_RPC_KIND} (SPIKE_L1_RPC_KIND / SEPOLIA_L1_RPC_KIND, default standard)"
   if l1_is_publicnode "$L1_RPC_URL"; then
     echo "WARN: L1 is PublicNode — --blocks will refuse (receipts return 0). Export L1_RPC_URL from .env.sepolia; do not export FORTEL2_ENV." >&2
   fi
@@ -249,7 +248,7 @@ if l1_is_publicnode "$L1_RPC_URL"; then
   echo "ERROR: refusing PublicNode L1 — op-node receipt fetch returns 0 (got 0 receipts but expected N)" >&2
   echo "Unset FORTEL2_ENV. Export only L1_RPC_URL from .env.sepolia (do not print or paste that URL):" >&2
   echo "  export L1_RPC_URL=\"\$(grep '^L1_RPC_URL=' .env.sepolia | cut -d= -f2-)\"" >&2
-  echo "Default --l1.rpckind=quicknode (override SPIKE_L1_RPC_KIND)." >&2
+  echo "Default --l1.rpckind=standard (override SPIKE_L1_RPC_KIND)." >&2
   exit 2
 fi
 

@@ -211,14 +211,14 @@ if l1_is_publicnode "$L1_RPC_URL"; then
         echo "WARN: expect a stall if op-node needs receipts older than PublicNode retains. SEPOLIA_L1_RPC_KIND=${SEPOLIA_L1_RPC_KIND} (no silent default)." >&2
         ;;
       *)
-        echo "ERROR: refusing PublicNode L1 — SEPOLIA_L1_RPC_KIND=${SEPOLIA_L1_RPC_KIND:-<unset>} would make op-node call debug_getRawReceipts, which PublicNode does not serve." >&2
-        echo "Set SEPOLIA_L1_RPC_KIND=standard or basic explicitly (do not rely on the quicknode default)." >&2
+        echo "ERROR: refusing PublicNode L1 — SEPOLIA_L1_RPC_KIND=${SEPOLIA_L1_RPC_KIND:-<unset>} is invalid for this opt-in. PublicNode does not serve debug_getRawReceipts." >&2
+        echo "Set SEPOLIA_L1_RPC_KIND=standard or basic explicitly." >&2
         exit 2
         ;;
     esac
   else
     echo "ERROR: refusing PublicNode L1 — op-node receipt fetch returns 0 (got 0 receipts but expected N)" >&2
-    echo "Export a receipts-capable L1_RPC_URL (QuickNode). Default --l1.rpckind=quicknode." >&2
+    echo "Export a receipts-capable L1_RPC_URL (QuickNode). Default --l1.rpckind=standard." >&2
     exit 2
   fi
 fi
@@ -273,7 +273,7 @@ if [[ "$FORTEL2_RETH_PROFILE" == "sequencer_faultproof" ]]; then
     "$(proofs_history_storage_version_flag)"
 fi
 
-L1_RPC_KIND="${SEPOLIA_L1_RPC_KIND:-quicknode}"
+L1_RPC_KIND="${SEPOLIA_L1_RPC_KIND:-standard}"
 L1_CONFS="${SEPOLIA_VERIFIER_L1_CONFS:-1}"
 L1_HTTP_POLL="${SEPOLIA_L1_HTTP_POLL_INTERVAL:-12s}"
 L1_RPC_RATE_LIMIT="${SEPOLIA_L1_RPC_RATE_LIMIT:-20}"
