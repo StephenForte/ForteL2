@@ -597,14 +597,14 @@ else
   echo "FAIL Sepolia start scripts must keep credit-budget env defaults" >&2
   fail=1
 fi
-# Sepolia op-node L1 receipts-fetch kind (QuickNode; D-0105 Finding 3).
-if grep -q 'SEPOLIA_L1_RPC_KIND:-quicknode' "$SCRIPT_DIR/04-start-sequencer-sepolia.sh" \
+# Sepolia op-node L1 receipts-fetch kind (D-0183).
+if [[ "$(grep -Fc 'L1_RPC_KIND="${SEPOLIA_L1_RPC_KIND:-standard}"' "$SCRIPT_DIR/04-start-sequencer-sepolia.sh")" -eq 2 ]] \
   && grep -q -- '--l1.rpckind="${L1_RPC_KIND}"' "$SCRIPT_DIR/04-start-sequencer-sepolia.sh" \
   && grep -q 'kind=${L1_RPC_KIND}' "$SCRIPT_DIR/04-start-sequencer-sepolia.sh" \
-  && ! grep -q -- '--l1.rpckind=standard' "$SCRIPT_DIR/04-start-sequencer-sepolia.sh"; then
-  echo "PASS Sepolia op-node L1 rpckind defaults to quicknode from env"
+  && ! grep -q '^[[:space:]]*--l1\.rpckind=standard' "$SCRIPT_DIR/04-start-sequencer-sepolia.sh"; then
+  echo "PASS Sepolia op-node L1 rpckind defaults to standard and accepts overrides"
 else
-  echo "FAIL Sepolia op-node must take --l1.rpckind from SEPOLIA_L1_RPC_KIND (default quicknode)" >&2
+  echo "FAIL Sepolia op-node must take --l1.rpckind from SEPOLIA_L1_RPC_KIND (default standard)" >&2
   fail=1
 fi
 # Phase 4: custom batcher is opt-in; stock path remains default; Sepolia needs confirm gate.
@@ -7076,13 +7076,14 @@ if awk '/^resolve_genesis\(\)/,/^}/' "$SPIKE_RETH" | grep -E '^[[:space:]]*echo 
 else
   echo "PASS resolve_genesis echo lines are stderr"
 fi
-# Mini 2026-08-29: PublicNode + --l1.rpckind=standard returned 0 receipts.
-if grep -q 'SEPOLIA_L1_RPC_KIND:-quicknode' "$SPIKE_RETH" \
+# D-0183: preserve the spike override and the verifier's Sepolia default.
+if grep -Fq 'SPIKE_L1_RPC_KIND:-${SEPOLIA_L1_RPC_KIND:-standard}' "$SPIKE_RETH" \
+  && grep -Fq 'L1_RPC_KIND="${SEPOLIA_L1_RPC_KIND:-standard}"' "$SCRIPT_DIR/start-op-reth-verifier.sh" \
   && grep -q -- '--l1.rpckind="${L1_RPC_KIND}"' "$SPIKE_RETH" \
-  && ! grep -q -- '--l1.rpckind=standard' "$SPIKE_RETH"; then
-  echo "PASS spike-op-reth L1 rpckind defaults to quicknode from env"
+  && ! grep -q '^[[:space:]]*--l1\.rpckind=standard' "$SPIKE_RETH"; then
+  echo "PASS spike-op-reth L1 rpckind defaults to standard and accepts overrides"
 else
-  echo "FAIL spike-op-reth must take --l1.rpckind from SPIKE_L1_RPC_KIND / SEPOLIA_L1_RPC_KIND (default quicknode)" >&2
+  echo "FAIL spike-op-reth must take --l1.rpckind from SPIKE_L1_RPC_KIND / SEPOLIA_L1_RPC_KIND (default standard)" >&2
   fail=1
 fi
 SPIKE_PN_PF="$(L1_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com "$SPIKE_RETH" --preflight 2>&1)" && SPIKE_PN_PF_EC=0 || SPIKE_PN_PF_EC=$?
@@ -12486,7 +12487,7 @@ else
   fail=1
 fi
 
-# Property 3: flag + kind=quicknode (the silent default) still refuses.
+# Property 3: flag + explicit kind=quicknode still refuses.
 PN_QN_OUT=""
 PN_QN_EC=0
 PN_QN_OUT="$(

@@ -2026,7 +2026,14 @@ cd /Users/steveforte/fortel2-agents && FORTEL2_ENV=.env.sepolia ./scripts/stop-a
   - 0 error or crit lines since start. The two `warn` lines (calldata not blobs, throttling disabled) are the standing configuration, as under D-0163.
 - **Consequence:** the sequencer pin is four commits: op-node `f3c48c1d`, op-reth `1f6ece60`, op-batcher `9d19e7e9`, op-proposer `cc9e7187`. Rollback: repoint `bin/op-batcher` at `~/src/fortel2/optimism-op-batcher-v1.18.1/op-batcher/bin/op-batcher` and rerun `05-start-batcher-sepolia.sh` alone; the pin check stays red until #321 is reverted too. That v1.18.1 clone also holds the op-node v1.20.1 binary; keep it. The Render replica runs no batcher. Blob DA stays off: moving to blobs is a separate decision and now needs Osaka cell proofs (Sepolia has them).
 
-- Next free decision id is **D-0183**.
+### D-0183 — Default Sepolia op-node to standard L1 receipts after the December 26, 2026 stall
+
+- **Incident.** At 16:28 PT the Mac mini began receiving HTTP 403 with JSON-RPC error `-32612` (“custom traces are blocked”) while fetching Sepolia receipts. ForteL2 stopped at block 5,449,022 (16:28:52 PT). Both public RPCs still answered. The batcher submitted the last available blocks and Render reached the same height.
+- **Evidence.** The `quicknode` mode prefers `debug_getRawReceipts`. That method previously passed preflight, but the Mini endpoint rejected it for Sepolia blocks 12,419,784, 12,419,785 and 12,420,737. On the same endpoint, `eth_getBlockReceipts` returned all 315, 247 and 227 receipts respectively. [QuickNode documents the error](https://www.quicknode.com/docs/ethereum/error-references). We could not confirm why it applied to this method or whether provider policy changed.
+- **Decision.** Default the Sepolia sequencer, verifier and spike to `standard` so op-node uses `eth_getBlockReceipts` on the existing QuickNode endpoint. Preserve explicit overrides and the verifier's explicit PublicNode opt-in. Check the intended receipt method with `scripts/l1-provider-preflight.sh` before changing modes.
+- **Recovery.** Set `SEPOLIA_L1_RPC_KIND=standard` in the Mini's local Sepolia environment and restarted only op-node at 19:31 PT. The sequencer was current by 19:39. The batcher confirmed the recovery batch in Sepolia block 12,420,700. By 19:47 Render matched the sequencer's safe block 5,454,931 by hash, 75 seconds behind the tip. No Render change or datadir reset was needed.
+
+- Next free decision id is **D-0184**.
 
 ## Template
 
