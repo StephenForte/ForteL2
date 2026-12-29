@@ -110,7 +110,7 @@ class ShutdownTests(unittest.TestCase):
                 other.replace(self.pidfile)
                 if dies:
                     current.return_value = None
-            with patch.object(stop_bg, "identity", return_value="first") as current, \
+            with patch.object(stop_bg, "identity", return_value=("start1", "process")) as current, \
                  patch.object(stop_bg, "owns_log", return_value=True), \
                  patch.object(os, "kill", side_effect=replace) as signals, \
                  self.assertRaisesRegex(RuntimeError, "pidfile changed"):
@@ -118,13 +118,40 @@ class ShutdownTests(unittest.TestCase):
             signals.assert_called_once_with(9876, signal.SIGTERM)
             self.assertTrue(self.pidfile.exists())
 
+    def test_exiting_name_change_can_outlast_one_poll(self):
+        self.pidfile.write_text("9876")
+        original = ("started", "python")
+        exiting = ("started", "(python)")
+        with patch.object(stop_bg, "identity", return_value=original) as current, \
+             patch.object(stop_bg, "owns_log", return_value=True), \
+             patch.object(os, "kill") as signals:
+            def on_term(pid, sig):
+                current.side_effect = [exiting, exiting, exiting, None]
+            signals.side_effect = on_term
+            self.stop()
+        signals.assert_called_once_with(9876, signal.SIGTERM)
+        self.assertFalse(self.pidfile.exists())
+
+    def test_changed_command_blocks_escalation(self):
+        self.pidfile.write_text("9876")
+        with patch.object(stop_bg, "identity", return_value=("started", "first")) as current, \
+             patch.object(stop_bg, "owns_log", return_value=True), \
+             patch.dict(stop_bg.GRACE, {"op-reth": 0}), \
+             patch.object(os, "kill") as signals, self.assertRaisesRegex(RuntimeError, "identity"):
+            def on_term(pid, sig):
+                current.return_value = ("started", "different")
+            signals.side_effect = on_term
+            self.stop()
+        signals.assert_called_once_with(9876, signal.SIGTERM)
+        self.assertTrue(self.pidfile.exists())
+
     def test_reused_pid_and_unconfirmed_kill(self):
         for reused in (True, False):
             self.pidfile.write_text("9876")
             def deliver(pid, sig):
                 if reused:
-                    current.return_value = "second"
-            with patch.object(stop_bg, "identity", return_value="first") as current, \
+                    current.return_value = ("start2", "process")
+            with patch.object(stop_bg, "identity", return_value=("start1", "process")) as current, \
                  patch.object(stop_bg, "owns_log", return_value=True), \
                  patch.object(os, "kill", side_effect=deliver) as signals, \
                  patch.dict(stop_bg.GRACE, {"op-reth": 0}), \
@@ -143,7 +170,7 @@ class ShutdownTests(unittest.TestCase):
 
     def test_refuse_escalation_after_log_owner_changes(self):
         self.pidfile.write_text("9876")
-        with patch.object(stop_bg, "identity", return_value="original"), \
+        with patch.object(stop_bg, "identity", return_value=("started", "original")), \
              patch.object(stop_bg, "owns_log", side_effect=[True, False]), \
              patch.dict(stop_bg.GRACE, {"op-reth": 0}), \
              patch.object(os, "kill") as signals, self.assertRaisesRegex(RuntimeError, "service log"):

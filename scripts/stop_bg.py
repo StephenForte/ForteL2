@@ -40,7 +40,7 @@ def identity(pid):
         return None
     if len(fields) != 8 or int(fields[0]) != os.getuid():
         raise RuntimeError("unexpected process owner or ps output")
-    return fields[2:]
+    return tuple(fields[2:7]), fields[7].strip()
 
 
 def owns_log(pid, logfile):
@@ -94,29 +94,26 @@ def stop(name, pid_dir, log_dir, expected_pid=""):
         if read_pidfile(path) != original:
             raise RuntimeError("pidfile changed during shutdown")
 
-    def alive():
+    def alive(*, before_signal=False):
         current = identity(pid)
         if current is None:
             return False
-        if current != initial:
-            # macOS can shorten comm while the process is exiting. Only a
-            # confirmed exit is acceptable here. Never signal a new identity.
-            time.sleep(POLL)
-            if identity(pid) is None:
-                return False
+        # macOS can shorten comm during exit. Allow the entire grace
+        # period for teardown, but never signal a changed executable.
+        if current[0] != initial[0] or (before_signal and current != initial):
             raise RuntimeError("process identity changed during shutdown")
         return True
 
     def send(sig):
-        if not alive():
+        if not alive(before_signal=True):
             return False
         try:
             matches = owns_log(pid, logfile)
         except OSError:
-            if not alive():
+            if not alive(before_signal=True):
                 return False
             raise
-        if not alive():
+        if not alive(before_signal=True):
             return False
         if not matches:
             raise RuntimeError("process does not own the expected service log")
