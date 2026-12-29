@@ -25,6 +25,23 @@ Sleep/wake stop and start the **Mac** stack only. They do **not** Suspend Render
 
 **Cloudflare tunnel (D-0035):** the live write tunnel is **dashboard-managed** (`SuperForteL2_mini`, Healthy on `supermini.local`) as a system LaunchDaemon at `/Library/LaunchDaemons/com.cloudflare.cloudflared.plist`. Do **not** run a user LaunchAgent `cloudflared` — a second process fights the dashboard connector. The manual yaml path (`scripts/08-run-cloudflared-write.sh` + `config/cloudflared-write.yml`) exists only if you retire the dashboard connector.
 
+## Verify a scheduled shutdown and wake
+
+After the 23:45 sleep and the following 00:15 wake, review both jobs without running either one manually. Match the local dates across midnight and check the latest `begin` and `end rc=0` for each job.
+
+```bash
+for job in sleep wake; do
+  grep -E 'fortel2-(sleep|wake) (begin|end rc=)|Stopping |Stopped |attempting SIGKILL|cannot confirm shutdown' \
+    "$HOME/Library/Logs/fortel2-$job.out.log" | tail -30
+done
+```
+
+For each running managed service, look for a `Stopped` line with `graceful` and elapsed seconds. Under [D-0186](../tasks/decisions.md#d-0186--give-managed-services-time-to-stop-and-confirm-exit-before-cleanup), the helper polls after SIGTERM and moves on as soon as the process exits. The grace limits are 15 seconds for op-reth and op-node, 30 for op-batcher and op-proposer, 5 for the RPC filter and 10 for other managed services.
+
+- **`attempting SIGKILL` or `forced`** — Review that service’s log around the timestamp. The helper allows up to five more seconds to confirm exit after SIGKILL. A confirmed forced stop can still return `rc=0`.
+- **`stale pidfile`** — The recorded process was already gone. Check for an earlier exit if you expected it to be running.
+- **`cannot confirm shutdown`** — The stop fails and retains the PID file. Wake checks for leftovers before starting and aborts if that check fails. Inspect process ownership, start time and stdout/stderr log paths before retrying. Preserve the PID file while investigating.
+
 ## Install / reload
 
 Wrappers (`run_dev_sleep.sh`, `run_dev_wake.sh`, `refresh_health.sh`) `cd "$(dirname "$0")"`, so they run from the pinned tree without edits. `scripts/dev-sleep.sh` and `scripts/*-sepolia.sh` resolve the repo via `lib.sh` (`FORTEL2_ROOT` is the tree that contains the sourced `lib.sh`, not a value from `.env.sepolia`).
