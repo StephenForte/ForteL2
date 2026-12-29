@@ -300,7 +300,7 @@ start_bg() {
   # Double-fork daemonize so Cursor/agent shell teardown cannot reap the stack.
   # Writes the grandchild PID to pidfile.
   python3 - "$pidfile" "$logfile" "$@" <<'PY'
-import os, sys, time
+import fcntl, os, sys, tempfile
 pidfile, logfile, *cmd = sys.argv[1:]
 if os.fork() > 0:
     # parent of first fork — exit immediately
@@ -316,8 +316,16 @@ log = open(logfile, "ab", buffering=0)
 os.dup2(devnull.fileno(), 0)
 os.dup2(log.fileno(), 1)
 os.dup2(log.fileno(), 2)
-with open(pidfile, "w") as f:
-    f.write(str(os.getpid()))
+# Coordinate PID publication with stop_bg's final check and unlink.
+directory = os.open(os.path.dirname(pidfile), os.O_RDONLY)
+try:
+    fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    # Publish complete owner-only records, without truncating a symlink target.
+    with tempfile.NamedTemporaryFile(dir=os.path.dirname(pidfile), mode="w", delete=False) as f:
+        f.write(str(os.getpid()))
+    os.replace(f.name, pidfile)
+finally:
+    os.close(directory)
 os.execvp(cmd[0], cmd)
 PY
   # Wait for pidfile from grandchild
@@ -342,20 +350,7 @@ PY
 
 stop_bg() {
   local name="$1"
-  local pidfile="$PID_DIR/$name.pid"
-  if [[ ! -f "$pidfile" ]]; then
-    echo "$name not running (no pidfile)"
-    return 0
-  fi
-  local pid
-  pid="$(cat "$pidfile")"
-  if kill -0 "$pid" 2>/dev/null; then
-    echo "Stopping $name (pid $pid)"
-    kill "$pid" 2>/dev/null || true
-    sleep 1
-    kill -9 "$pid" 2>/dev/null || true
-  fi
-  rm -f "$pidfile"
+  python3 -I "$ROOT/scripts/stop_bg.py" "$name" "$PID_DIR" "$LOG_DIR" "${2:-}"
 }
 
 is_running() {
@@ -1537,10 +1532,13 @@ stop_reth_sidecar_named() {
   fi
   local pid
   pid="$(tr -d '[:space:]' < "$pidfile")"
-  if [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null; then
-    echo "$name not running (stale pidfile)"
-    rm -f "$pidfile"
-    return 0
+  if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ERROR: invalid sidecar pidfile for $name" >&2
+    return 1
+  fi
+  if ! kill -0 "$pid" 2>/dev/null; then
+    stop_bg "$name" "$pid"
+    return
   fi
   local args hit
   args="$(reth_sidecar_ps_args "$pid")"
@@ -1551,7 +1549,6 @@ stop_reth_sidecar_named() {
   hit="$(reth_sidecar_args_have_live_port "$args" || true)"
   if [[ -n "$hit" ]]; then
     echo "ERROR: refusing to stop $name (pid $pid) — command line binds live port $hit" >&2
-    echo "cmdline: $args" >&2
     exit 1
   fi
   # Live EL protection is the sidecar pid name plus the live-port check.
@@ -1559,7 +1556,7 @@ stop_reth_sidecar_named() {
   # sidecar datadir, and stop-op-reth-verifier.sh does not inherit the
   # start script's FORTEL2_RETH_DATADIR. A hijacked sidecar pidfile that
   # actually is the producer still fails closed on :9545/:9546/:9547/:9551.
-  stop_bg "$name"
+  stop_bg "$name" "$pid"
 }
 
 stop_reth_sidecar() {

@@ -8919,16 +8919,16 @@ else
   fail=1
 fi
 
-# start_bg / stop_bg bodies unchanged (CODEOWNERS). New helpers may call them.
+# Shared launch and shutdown helpers remain generic and CODEOWNERS protected.
 RETH_SBG="$(awk '/^start_bg\(\) \{/,/^}$/' "$SCRIPT_DIR/lib.sh")"
 RETH_XBG="$(awk '/^stop_bg\(\) \{/,/^}$/' "$SCRIPT_DIR/lib.sh")"
 if echo "$RETH_SBG" | grep -q 'python3 - "$pidfile"' \
-  && echo "$RETH_XBG" | grep -q 'kill "$pid"' \
+  && echo "$RETH_XBG" | grep -Fq 'python3 -I "$ROOT/scripts/stop_bg.py"' \
   && ! echo "$RETH_SBG" | grep -q 'op-reth' \
   && ! echo "$RETH_XBG" | grep -q 'op-reth'; then
   echo "PASS start_bg / stop_bg function bodies do not mention op-reth"
 else
-  echo "FAIL start_bg / stop_bg bodies must stay untouched" >&2
+  echo "FAIL expected shared daemon launcher and bounded shutdown helper" >&2
   fail=1
 fi
 
@@ -8962,6 +8962,7 @@ else
 fi
 
 # Functional: temp PID_DIR + dummy processes. Never the live DATA_DIR.
+python3 -B "$SCRIPT_DIR/test_stop_bg.py" || fail=1
 # Mutation 5b: if stop_reth_sidecar still called stop_bg on the live name, the
 # dummy behind op-reth.pid would die. Mutation 5c: if the live-port refusal
 # were a warn, the dummy whose argv contains :9545 would die.
@@ -9006,7 +9007,7 @@ else
   fail=1
 fi
 
-python3 -c 'import time; time.sleep(120)' </dev/null >/dev/null 2>&1 &
+python3 -c 'import time; time.sleep(120)' </dev/null >>"$SC_FIX/logs/op-reth-verifier.log" 2>&1 &
 SC_SIDE_PID=$!
 disown "$SC_SIDE_PID" 2>/dev/null || true
 echo "$SC_SIDE_PID" > "$SC_FIX/pids/op-reth-verifier.pid"
@@ -9062,7 +9063,7 @@ SC_PORT_PID=""
 
 # Default sidecar datadir is $DATA_DIR/l2/op-reth. Stop must still succeed
 # when argv names that path but does not bind a live port (Codex P1 / Bugbot).
-python3 -c 'import time; time.sleep(120)' -- --datadir="$SC_FIX/l2/op-reth" </dev/null >/dev/null 2>&1 &
+python3 -c 'import time; time.sleep(120)' -- --datadir="$SC_FIX/l2/op-reth" </dev/null >>"$SC_FIX/logs/op-reth-verifier.log" 2>&1 &
 SC_DD_PID=$!
 disown "$SC_DD_PID" 2>/dev/null || true
 echo "$SC_DD_PID" > "$SC_FIX/pids/op-reth-verifier.pid"

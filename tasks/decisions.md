@@ -2063,7 +2063,19 @@ cd /Users/steveforte/fortel2-agents && FORTEL2_ENV=.env.sepolia ./scripts/stop-a
 
 **When to investigate again.** Compare the oldest WAL entry, file count and disk use with finalized-head progress. Escalate if old entries stop advancing while finalization continues, disk use grows persistently, or persistence or recovery fails. Warning frequency alone is a poor health signal.
 
-- Next free decision id is **D-0186**.
+### D-0186 — Give managed services time to stop and confirm exit before cleanup
+
+**Context (2026-12-29).** Follow-up to D-0185. The old shared `stop_bg` sent SIGTERM, slept one second, attempted SIGKILL unconditionally and removed the PID file even if signaling failed. Across 11 overnight cycles, RocksDB reported shutdown complete 192–400 ms after SIGTERM and each wake resumed at the next block with the expected parent. Those observations cannot establish full process exit. The [pinned Reth runner](https://github.com/ethereum-optimism/reth/blob/da2e2c8ce84762f04788860d4c55ef1b5a13071a/crates/cli/runner/src/lib.rs) allows five seconds for graceful tasks and a separate five seconds for runtime teardown. This is preventive work. It does not change WAL retention.
+
+**Decision.** Preserve stop order. Poll every 200 ms after SIGTERM and finish as soon as the process exits. Allow 15 seconds for op-reth and op-node (including verifier instances), 30 for batcher and proposer, 5 for the RPC filter and 10 for other managed services. Warn before escalation and allow another five seconds to confirm exit after SIGKILL. Record the outcome and elapsed time.
+
+**Safety.** The double-forked daemon is outside the stopping shell's child list. Check the PID file, process owner, start time, command and both redirected log descriptors before signaling. This works with existing numeric PID files and custom binaries. The checks require `ps` and either macOS `/usr/sbin/lsof` or Linux `/proc`. A changed identity, replaced PID file, inaccessible live process or unconfirmed exit causes a nonzero stop and preserves the PID file. An absent file is a no-op. A confirmed dead PID permits stale-file cleanup. PID publication and final removal coordinate through a directory lock. The separate sidecar live-port guard still applies.
+
+**Operations.** A failed Sepolia stop now blocks wake, reset and the legacy rollback path from proceeding. Inspect the reported PID, its owner, start time and log descriptors before retrying. Check for external log rotation if the file no longer matches. The standalone dApp and viewer port cleanup is outside this change.
+
+**Verification.** Isolated macOS tests covered immediate, 300 ms, three-second and ten-second exits, a SIGTERM-ignoring child, simulated unsuccessful escalation, stale and unsafe PID files, identity changes, replacement files, shell launcher integration, sidecar protections and wake refusal. No live service was restarted. Check the first scheduled sleep and wake after deployment for shutdown durations, escalation warnings and chain continuity.
+
+- Next free decision id is **D-0187**.
 
 ## Template
 
