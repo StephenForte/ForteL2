@@ -118,14 +118,14 @@ if [[ -z "$CANON_N" || -z "$CANON_H" ]]; then
 fi
 echo "Recorded canonical safe number=$CANON_N hash=$CANON_H"
 
-stop_bg l2-rpc-filter || true
-stop_bg op-challenger || true
-stop_bg l1-batch-proxy || true
-stop_bg op-proposer || true
-stop_bg op-batcher || true
-stop_bg op-node || true
-stop_bg op-reth || true
-stop_bg op-reth-node || true
+stop_bg l2-rpc-filter
+stop_bg op-challenger
+stop_bg l1-batch-proxy
+stop_bg op-proposer
+stop_bg op-batcher
+stop_bg op-node
+stop_bg op-reth
+stop_bg op-reth-node
 echo "op-reth pair stopped. datadir $DATA_DIR/l2/op-reth untouched. op-geth datadir untouched."
 
 confirm "start preserved geth VERIFIER-FIRST (--verifier-only, not stock 04-start)?"

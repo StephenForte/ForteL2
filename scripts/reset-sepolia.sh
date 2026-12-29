@@ -14,14 +14,14 @@ if [[ "$(fortel2_el)" == "reth" ]]; then
   echo "FORTEL2_EL=reth — stopping the full Sepolia stack, then wiping reth datadir only (op-geth untouched)"
   # After Task 5 the live rollup client is op-node (not op-reth-node). stop_reth_sidecar
   # alone would wipe the live EL while filter/batcher/proposer/op-node still hold ports.
-  "$SCRIPT_DIR/stop-all-sepolia.sh" || true
+  "$SCRIPT_DIR/stop-all-sepolia.sh"
   wipe_reth_datadir
   echo "Reth datadir reset complete. Mid-chain rewind is this wipe + re-derive; never debug_setHead."
   echo "op-geth at $DATA_DIR/l2/op-geth was not touched. Live JWT at $DATA_DIR/jwt untouched."
   exit 0
 fi
 
-"$SCRIPT_DIR/stop-all-sepolia.sh" || true
+"$SCRIPT_DIR/stop-all-sepolia.sh"
 
 echo "Wiping Sepolia geth runtime under $DATA_DIR (op-reth candidate / rollback asset kept) ..."
 # Never wipe $DATA_DIR/l2 wholesale — that would delete the Task 3–5 op-reth

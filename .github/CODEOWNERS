@@ -1,3 +1,4 @@
 # Privileged process control — human review required for any edit.
 # (GitHub CODEOWNERS only enforces when branch protection + required reviews are on.)
 /scripts/lib.sh @StephenForte
+/scripts/stop_bg.py @StephenForte

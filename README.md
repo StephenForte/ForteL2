@@ -829,7 +829,7 @@ FORTEL2_ENV=.env.sepolia ./scripts/stop-all-sepolia.sh
 | Script | Role |
 |---|---|
 | `start-all-sepolia.sh` | Sequencer + **write RPC filter** + batcher + proposer (calldata DA, beacon ignored) + **op-challenger** (and **l1-batch-proxy** first when `CHALLENGER_L1_RPC_URL` is set) unless `SEPOLIA_START_CHALLENGER=0` (D-0145; the operator's current setting, D-0132). Challenger-class start failures degrade: core stays up, error on stderr. |
-| `stop-all-sepolia.sh` | Stops Sepolia PIDs only (incl. `l2-rpc-filter`) — no Anvil |
+| `stop-all-sepolia.sh` | Stops Sepolia services in dependency order and reports elapsed time. If a stop fails, check PID ownership and log redirection before retrying. See [D-0186](tasks/decisions.md#d-0186--give-managed-services-time-to-stop-and-confirm-exit-before-cleanup). |
 | `07-start-rpc-filter-sepolia.sh` | Start the eth/net/web3 allowlist proxy alone (upstream must already be up) |
 | `deposit-eth-sepolia.sh` | L1→L2 via Sepolia `deployments.json` |
 | `reset-sepolia.sh` | Wipes `data-sepolia` only |
