@@ -2044,7 +2044,26 @@ cd /Users/steveforte/fortel2-agents && FORTEL2_ENV=.env.sepolia ./scripts/stop-a
 - **Logs since wake.** All 176 filter access entries returned HTTP 200, with no exceptions. The op-node startup reset cleared in ten seconds. The known op-reth `PosixHeader` startup error and WAL warnings recurred. The batcher and proposer logged no errors. No unexpected errors or repeat QuickNode receipt denials appeared.
 - **Scope.** Verification sent no transactions, restarted no services and changed no configuration. The 8 MiB response limit was not stress-tested in production.
 
-- Next free decision id is **D-0185**.
+### D-0185 — Keep the current op-reth configuration after verifying ExEx WAL cleanup (2026-12-29)
+
+**Decision — GREEN.** The Mac mini's recurring warning is expected at ForteL2's two-second block interval. The read-only investigation found no need for intervention before the nightly restart. No configuration, service or database changes were made.
+
+```text
+2026-12-29T12:44:01.243562Z  WARN WAL contains too many blocks and is not getting cleared. That will lead to increased disk space usage. Check that you emit the FinishedHeight event from your ExExes. blocks=543 threshold=128
+```
+
+**Cause.** This is the only distinct WAL warning in the retained op-reth logs. It comes from `exex::manager` in the execution extension (ExEx) notification log under `exex/wal/`. The [pinned Reth manager](https://github.com/ethereum-optimism/reth/blob/da2e2c8ce84762f04788860d4c55ef1b5a13071a/crates/exex/exex/src/manager.rs#L370-L415) clears eligible entries through the lower of the finalized and finished heights, then checks how many blocks remain. The [op-reth v2.12.0 proofs-history extension](https://github.com/ethereum-optimism/optimism/blob/1f6ece6047a088756618670394508505591cfcc6/rust/op-reth/crates/exex/src/lib.rs#L383-L403) sends `FinishedHeight` after handling committed-chain notifications. [Upstream Reth #20867](https://github.com/paradigmxyz/reth/pull/20867) documents the same warning on fast L2s. The default 128 blocks cover 25m 36s on Ethereum at 12 seconds per block and only 4m 16s on ForteL2.
+
+**Evidence from the sequencer.** Statistical windows ended at 04:42 PST on December 29. Live checks continued afterward.
+
+- **Frequency.** 218 warnings in 24 hours and 1,498 in seven days, with no increasing trend. All 1,498 occurred within one second of an op-node L1 finalization update. The typical interval was 384 seconds. The seven-day median was 507 retained blocks. During recovery from the December 26 QuickNode outage (D-0183), the count peaked at 4,599 and fell to 611 about 26 minutes later.
+- **Cleanup and storage.** Between 04:42 and 04:45 PST the oldest WAL file ID advanced by 180 as L2 finalization advanced by 180 blocks across overlapping samples. File count fell from 674 to 558 despite new blocks, and allocated space fell from 26.33 to 21.80 MiB. APFS had about 123 GiB available. Only op-reth held visible handles under the live datadir.
+- **Impact.** The last 24 hours contained 43,200 consecutive canonical commits and 8,640 matched background persistence starts and completions (median 196 ms, maximum 589 ms). Unsafe, safe and finalized heads advanced. Account proof requests succeeded at finalized and tip minus ten. No evidence of corruption, failed flushes or sustained WAL growth appeared.
+- **Restart.** The first warning after the December 29 wake reported 1,160 blocks, then 495 at the next warning. All seven observed RocksDB shutdowns completed 192–400 ms after SIGTERM and all seven recoveries reported OK. This does not prove every op-reth subsystem exited before the one-second forced-stop deadline. Review that grace period separately. The previously documented `PosixHeader` startup error comes from embedded archive parsing and showed no connection to ExEx cleanup.
+
+**When to investigate again.** Compare the oldest WAL entry, file count and disk use with finalized-head progress. Escalate if old entries stop advancing while finalization continues, disk use grows persistently, or persistence or recovery fails. Warning frequency alone is a poor health signal.
+
+- Next free decision id is **D-0186**.
 
 ## Template
 
