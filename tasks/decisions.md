@@ -2033,7 +2033,18 @@ cd /Users/steveforte/fortel2-agents && FORTEL2_ENV=.env.sepolia ./scripts/stop-a
 - **Decision.** Default the Sepolia sequencer, verifier and spike to `standard` so op-node uses `eth_getBlockReceipts` on the existing QuickNode endpoint. Preserve explicit overrides and the verifier's explicit PublicNode opt-in. Check the intended receipt method with `scripts/l1-provider-preflight.sh` before changing modes.
 - **Recovery.** Set `SEPOLIA_L1_RPC_KIND=standard` in the Mini's local Sepolia environment and restarted only op-node at 19:31 PT. The sequencer was current by 19:39. The batcher confirmed the recovery batch in Sepolia block 12,420,700. By 19:47 Render matched the sequencer's safe block 5,454,931 by hash, 75 seconds behind the tip. No Render change or datadir reset was needed.
 
-- Next free decision id is **D-0184**.
+### D-0184 — Sequencer RPC filter passed the December 29, 2026 post-deployment checks
+
+[PR #326](https://github.com/StephenForte/ForteL2/pull/326) merged as `ec9e724`. The Mac mini started the filter at 00:15:16 PT during the nightly wake. At 04:12 PT, read-only probes against `127.0.0.1:9555` passed. PID 76973 ran the script from `fortel2-agents`, where the file matched the merge commit.
+
+- **Liveness.** The filter reported 39 allowed methods, down from 44. `eth_chainId` returned `0x354` (852). The head advanced from 5,556,519 at 04:12:06 to 5,556,522 at 04:12:12, averaging two seconds per block.
+- **Versions.** `fortel2_versions` returned schema 1 with op-reth v2.12.0, op-node v1.22.0, op-batcher v1.19.1 and op-proposer v1.18.0.
+- **Stateful filters.** The filter returned `-32601` (method not allowed) for all five removed methods (`eth_newFilter`, `eth_newBlockFilter`, `eth_getFilterChanges`, `eth_getFilterLogs`, `eth_uninstallFilter`) and for `eth_newPendingTransactionFilter`. The probes used intentionally invalid arguments to avoid creating or removing filters.
+- **Notifications.** A single notification and a notification-only batch each returned HTTP 200 with zero response bytes. A mixed batch returned only the identified `eth_chainId` result.
+- **Logs since wake.** All 176 filter access entries returned HTTP 200, with no exceptions. The op-node startup reset cleared in ten seconds. The known op-reth `PosixHeader` startup error and WAL warnings recurred. The batcher and proposer logged no errors. No unexpected errors or repeat QuickNode receipt denials appeared.
+- **Scope.** Verification sent no transactions, restarted no services and changed no configuration. The 8 MiB response limit was not stress-tested in production.
+
+- Next free decision id is **D-0185**.
 
 ## Template
 
