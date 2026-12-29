@@ -88,7 +88,9 @@ Details: `replica/README.md`, README “Network reset procedure”, money-rail P
 | **502 / 530** from Cloudflare | Tunnel is healthy, **origin is not** — `:9555` filter or the sequencer is down. This is the reboot-without-login case, and it is the one that looks like "ForteL2 is up but broken." |
 | Connection refused / DNS failure | The tunnel itself is down, or the mini is off/asleep. |
 | Success but stale reads | Reading the replica, which trails ~3 min by design (D-0032). Not an outage. |
-| `filter not found` on `eth_getFilterChanges` | Filter IDs are per-node in-memory and die on every sequencer restart — expected nightly. Re-create, do not alert. |
+| JSON-RPC `-32601` for a log/block filter | The write filter no longer supports stateful filters. Poll `eth_blockNumber` and use `eth_getLogs` over bounded ranges. |
+| HTTP 200 with an empty body | Check for a missing JSON-RPC `id`. The filter drops notifications, including transaction submissions. |
+| HTTP 502 with JSON-RPC `-32000` reporting an oversized or truncated reply | The filter rejected the upstream response. Split large reads. Check the transaction hash before retrying any write. |
 
 **The 502 case is the trap**: the obvious first guess is "the tunnel is down," and it will be wrong every time. Check `:9555` on the mini before touching Cloudflare. Expected daily during **23:45–03:00** `America/Los_Angeles`; unexpected at any other hour means the stack did not come back after a reboot.
 

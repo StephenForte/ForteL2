@@ -1429,6 +1429,11 @@ else
   fail=1
 fi
 
+if ! python3 "$SCRIPT_DIR/test_rpc_method_filter.py"; then
+  echo "FAIL T5-D1 RPC method filter regression tests" >&2
+  fail=1
+fi
+
 # Start script must force 127.0.0.1 listen (not remodel op-geth --http.api).
 if grep -q 'L2_RPC_FILTER_LISTEN="127.0.0.1:' "$FILTER_START" \
   && ! grep -q '\-\-http.api=eth,net,web3$' "$SCRIPT_DIR/04-start-sequencer-sepolia.sh" \
