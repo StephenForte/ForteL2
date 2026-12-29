@@ -2,12 +2,13 @@
 """Loopback JSON-RPC method filter for the Sepolia sequencer write path (T5-D1).
 
 Listens on loopback, forwards only an explicit allowlist of eth/net/web3 methods
-to the full op-geth HTTP RPC (default :9545). cloudflared (later) dials this
-process — never op-geth directly.
+to the loopback execution client (default :9545). cloudflared dials this
+process only. Responses are limited to 8 MiB, including mixed batches.
 
 Allowlist semantics (fail closed):
   - exact method string match only (no prefix, no case/whitespace normalisation)
   - every element of a JSON-RPC batch is checked independently
+  - omit notifications (absent id) before forwarding or reading local records
   - unknown methods (including invented eth_* names) are rejected
 
 fortel2_versions is not on the allowlist and is never forwarded. The filter
@@ -16,7 +17,7 @@ records appear after this process starts). A missing record is null.
 
 Env:
   L2_RPC_FILTER_LISTEN     host:port (default 127.0.0.1:9555); host must be loopback
-  L2_RPC_FILTER_UPSTREAM   http(s) URL of op-geth (default http://127.0.0.1:9545)
+  L2_RPC_FILTER_UPSTREAM   http(s) URL of the EL (default http://127.0.0.1:9545)
 """
 
 from __future__ import annotations
@@ -28,8 +29,10 @@ import stat
 import sys
 import urllib.error
 import urllib.request
+from enum import Enum
+from http.client import IncompleteRead
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Optional
+from typing import Any, Optional, Union
 from urllib.parse import urlparse
 
 # Explicit method allowlist — namespaces eth / net / web3 only, by full name.
@@ -78,13 +81,7 @@ ALLOWED_METHODS: frozenset[str] = frozenset(
         "eth_protocolVersion",
         "eth_sendRawTransaction",
         "eth_syncing",
-        # eth — log/block filters (operator decision 2026-08-12).
-        # Deliberately omitted: eth_newPendingTransactionFilter (mempool surface).
-        "eth_newFilter",
-        "eth_newBlockFilter",
-        "eth_getFilterChanges",
-        "eth_getFilterLogs",
-        "eth_uninstallFilter",
+        # Use eth_getLogs for logs. No stateful EL filters on the write path.
     }
 )
 
@@ -98,6 +95,8 @@ JSONRPC_SERVER_ERROR = -32000
 MAX_BODY_BYTES = 1_048_576  # 1 MiB
 MAX_LINE_BYTES = 8192  # chunk-size lines and trailer lines
 MAX_TRAILER_LINES = 64
+MAX_RESPONSE_BYTES = 8 * MAX_BODY_BYTES  # 8 MiB per reply, including batches
+UPSTREAM_READ_CHUNK = 65_536
 
 # Answered locally. Not a member of ALLOWED_METHODS — that set is forwarded.
 FORTEL2_VERSIONS_METHOD = "fortel2_versions"
@@ -125,27 +124,41 @@ def reject_response(req_id: Any, message: str, code: int = JSONRPC_METHOD_NOT_FO
     }
 
 
-def filter_single(obj: Any) -> Optional[dict]:
-    """Return a JSON-RPC error dict if this call must not be forwarded, else None."""
+class LocalAction(Enum):
+    OMIT = "notification"
+    VERSIONS = "versions"
+
+
+Decision = Optional[Union[dict, LocalAction]]
+
+
+def filter_single(obj: Any) -> Decision:
+    """None forwards, a dict rejects, a local action never reaches the EL."""
     if not isinstance(obj, dict):
         return reject_response(None, "invalid request", JSONRPC_INVALID_REQUEST)
-    req_id = obj.get("id", None)
-    method = obj.get("method", None)
+    # An invalid request without a method is not a notification.
+    method = obj.get("method")
+    req_id = obj.get("id")
     if not isinstance(method, str):
         return reject_response(req_id, "invalid request: method must be a string", JSONRPC_INVALID_REQUEST)
+    # Explicit null still identifies a request. No id means no work or reply.
+    if "id" not in obj:
+        return LocalAction.OMIT
+    if _is_fortel2_versions(obj):
+        return LocalAction.VERSIONS
     if not is_method_allowed(method):
         return reject_response(req_id, f"method not allowed: {method}", JSONRPC_METHOD_NOT_FOUND)
     return None
 
 
-def classify_body(parsed: Any) -> tuple[str, list[Any], list[Optional[dict]]]:
+def classify_body(parsed: Any) -> tuple[str, list[Any], list[Decision]]:
     """
     Classify a parsed JSON-RPC body.
 
-    Returns (kind, items, rejects) where kind is 'single', 'batch', or 'empty_batch'.
-    For 'empty_batch', items is [] and rejects holds a single error Response object
+    Returns (kind, items, decisions) where kind is 'single', 'batch', or 'empty_batch'.
+    For 'empty_batch', items is [] and decisions holds a single error Response object
     (JSON-RPC 2.0: empty array → one Response, not []).
-    For 'batch'/'single', items and rejects are the same length.
+    For 'batch'/'single', one decision per item, including local actions.
     """
     if isinstance(parsed, list):
         if len(parsed) == 0:
@@ -154,8 +167,7 @@ def classify_body(parsed: Any) -> tuple[str, list[Any], list[Optional[dict]]]:
                 [],
                 [reject_response(None, "empty batch", JSONRPC_INVALID_REQUEST)],
             )
-        rejects = [filter_single(item) for item in parsed]
-        return "batch", parsed, rejects
+        return "batch", parsed, [filter_single(item) for item in parsed]
     if isinstance(parsed, dict):
         return "single", [parsed], [filter_single(parsed)]
     # Non-object / non-array JSON value
@@ -299,7 +311,50 @@ class FilterState:
         self.upstream = require_loopback_upstream(require_http_url("L2_RPC_FILTER_UPSTREAM", upstream))
 
 
-def _forward(body: bytes, content_type: str) -> tuple[int, bytes, str]:
+class UpstreamBodyTooLarge(ValueError):
+    pass
+
+
+class UpstreamBodyTruncated(ValueError):
+    pass
+
+
+def read_upstream_bounded(resp: Any, max_bytes: int = MAX_RESPONSE_BYTES) -> bytes:
+    """Read at most one byte over budget. The caller closes without draining."""
+    try:
+        declared = int(resp.headers.get("Content-Length", ""))
+    except (TypeError, ValueError):
+        declared = -1  # No usable length. Still enforce the streaming limit.
+    if declared > max_bytes:
+        raise UpstreamBodyTooLarge
+
+    data = bytearray()
+    while True:
+        try:
+            chunk = resp.read(min(UPSTREAM_READ_CHUNK, max_bytes + 1 - len(data)))
+        except IncompleteRead as exc:
+            raise UpstreamBodyTruncated from exc
+        if not chunk:
+            break
+        if len(data) + len(chunk) > max_bytes:
+            raise UpstreamBodyTooLarge
+        data.extend(chunk)
+    # HTTPResponse.read(n) can return EOF silently on a short fixed-length body.
+    if declared >= 0 and len(data) != declared:
+        raise UpstreamBodyTruncated
+    return bytes(data)
+
+
+def _bad_gateway(req_id: Any, message: str) -> tuple[int, bytes, str]:
+    err = reject_response(req_id, message, JSONRPC_SERVER_ERROR)
+    return 502, json.dumps(err).encode(), "application/json"
+
+
+def _too_large(req_id: Any = None) -> tuple[int, bytes, str]:
+    return _bad_gateway(req_id, f"upstream response exceeds max {MAX_RESPONSE_BYTES} bytes")
+
+
+def _forward(body: bytes, content_type: str, req_id: Any = None) -> tuple[int, bytes, str]:
     assert STATE is not None
     req = urllib.request.Request(
         STATE.upstream,
@@ -312,14 +367,17 @@ def _forward(body: bytes, content_type: str) -> tuple[int, bytes, str]:
     )
     try:
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            payload = resp.read()
-            ctype = resp.headers.get("Content-Type", "application/json")
-            return resp.status, payload, ctype
+        response = urllib.request.urlopen(req, timeout=60)
     except urllib.error.HTTPError as err:
-        payload = err.read()
-        ctype = err.headers.get("Content-Type", "application/json")
-        return err.code, payload, ctype
+        response = err  # HTTPError is also a response. Bound and close both paths.
+    with response:
+        try:
+            payload = read_upstream_bounded(response, MAX_RESPONSE_BYTES)
+        except UpstreamBodyTooLarge:
+            return _too_large(req_id)
+        except UpstreamBodyTruncated:
+            return _bad_gateway(req_id, "upstream response truncated")
+        return response.status, payload, response.headers.get("Content-Type", "application/json")
 
 
 def _write_json(
@@ -439,55 +497,69 @@ def handle_jsonrpc_body(body: bytes, content_type: str) -> tuple[int, bytes, str
         err = reject_response(None, "parse error", JSONRPC_PARSE_ERROR)
         return 200, json.dumps(err).encode(), "application/json"
 
-    kind, items, rejects = classify_body(parsed)
+    kind, items, decisions = classify_body(parsed)
 
     if kind == "empty_batch":
         # Do not zip([], [err]) — that silently drops the synthesised error.
-        return 200, json.dumps(rejects[0]).encode(), "application/json"
+        return 200, json.dumps(decisions[0]).encode(), "application/json"
+
+    # Only ordinary id-bearing calls can take the byte-preserving fast path.
+    if all(d is None for d in decisions):
+        req_id = items[0]["id"] if kind == "single" else None
+        return _forward(body, content_type, req_id)
 
     if kind == "single":
-        if items and _is_fortel2_versions(items[0]):
-            return 200, json.dumps(fortel2_versions_response(items[0])).encode(), "application/json"
-        reject = rejects[0]
-        if reject is not None:
-            return 200, json.dumps(reject).encode(), "application/json"
-        return _forward(body, content_type)
+        decision = decisions[0]
+        if decision is LocalAction.OMIT:
+            return 200, b"", "text/plain"
+        if decision is LocalAction.VERSIONS:
+            decision = fortel2_versions_response(items[0])
+        return 200, json.dumps(decision).encode(), "application/json"
 
-    # Batch: if every element is allowed, forward the original body unchanged.
-    # fortel2_versions is not allowed and must not ride along on that shortcut.
-    if all(r is None for r in rejects) and not any(_is_fortel2_versions(item) for item in items):
-        return _forward(body, content_type)
-
-    # Mixed / all-rejected batch: check each element independently.
-    # Forward allowed calls one-by-one; answer fortel2_versions locally;
-    # synthesise errors for the rest. Preserve request order.
-    out: list[Any] = []
+    # Bound the sum of raw upstream bodies and local replies, then also
+    # check the serialized array (escaping and framing can expand it).
+    out = bytearray(b"[")
+    assembled = 0
     http_status = 200
-    for item, reject in zip(items, rejects):
-        if _is_fortel2_versions(item):
-            out.append(fortel2_versions_response(item))
+    for item, decision in zip(items, decisions):
+        if decision is LocalAction.OMIT:
             continue
-        if reject is not None:
-            out.append(reject)
-            continue
-        status, payload, _ctype = _forward(json.dumps(item).encode(), "application/json")
-        # Propagate the first non-2xx upstream status (matches single-call
-        # passthrough). Later differing codes are ignored so clients still see
-        # *a* failure rather than a silent HTTP 200 wrapping upstream 429/5xx.
-        if not (200 <= status < 300) and http_status == 200:
-            http_status = status
-        try:
-            out.append(json.loads(payload.decode("utf-8")))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            req_id = item.get("id") if isinstance(item, dict) else None
-            out.append(
-                reject_response(
-                    req_id,
+        if decision is LocalAction.VERSIONS:
+            result = fortel2_versions_response(item)
+        elif decision is not None:
+            result = decision
+        else:
+            status, payload, _ctype = _forward(
+                json.dumps(item).encode(), "application/json", item["id"]
+            )
+            assembled += len(payload)
+            if assembled > MAX_RESPONSE_BYTES:
+                return _too_large()
+            # Keep the first failing status while preserving each response id.
+            if not (200 <= status < 300) and http_status == 200:
+                http_status = status
+            try:
+                result = json.loads(payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                result = reject_response(
+                    item["id"],
                     f"upstream returned non-JSON (HTTP {status})",
                     JSONRPC_SERVER_ERROR,
                 )
-            )
-    return http_status, json.dumps(out).encode(), "application/json"
+        encoded = json.dumps(result).encode()
+        if decision is not None:
+            assembled += len(encoded)
+            if assembled > MAX_RESPONSE_BYTES:
+                return _too_large()
+        separator = b", " if len(out) > 1 else b""
+        if len(out) + len(separator) + len(encoded) + 1 > MAX_RESPONSE_BYTES:
+            return _too_large()
+        out.extend(separator)
+        out.extend(encoded)
+    if len(out) == 1:
+        return 200, b"", "text/plain"
+    out.extend(b"]")
+    return http_status, bytes(out), "application/json"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -541,7 +613,8 @@ def self_test() -> None:
         "eth_getFilterLogs",
         "eth_uninstallFilter",
     ):
-        assert is_method_allowed(m) is True, m
+        assert is_method_allowed(m) is False, m
+    assert is_method_allowed("eth_getLogs") is True
     assert is_method_allowed("eth_newPendingTransactionFilter") is False  # mempool
     assert is_method_allowed("eth_newFilterEvil") is False  # prefix trap after #6
     assert is_method_allowed("admin_peers") is False
