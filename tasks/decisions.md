@@ -2075,7 +2075,25 @@ cd /Users/steveforte/fortel2-agents && FORTEL2_ENV=.env.sepolia ./scripts/stop-a
 
 **Verification.** Isolated macOS tests covered immediate, 300 ms, three-second and ten-second exits, a SIGTERM-ignoring child, simulated unsuccessful escalation, stale and unsafe PID files, identity changes, replacement files, shell launcher integration, sidecar protections and wake refusal. No live service was restarted. Check the first scheduled sleep and wake after deployment for shutdown durations, escalation warnings and chain continuity.
 
-- Next free decision id is **D-0187**.
+### D-0187 — First nightly sleep and wake passed after PR #329 (2026-12-30)
+
+**Decision.** Keep the grace periods from D-0186. The first scheduled Mac mini cycle after [PR #329](https://github.com/StephenForte/ForteL2/pull/329) confirmed graceful exits for all five active services. The read-only review used the [sleep and wake logs](../launchd/README.md#verify-a-scheduled-shutdown-and-wake), op-reth logs and RocksDB logs. All times below are Pacific.
+
+**Sleep on December 29 (23:45:04–23:45:07).** Each service logged an explicit `graceful` exit. Neither job reported a SIGKILL attempt, forced stop, stale PID file or unconfirmed exit.
+
+| Service in stop order | Elapsed | Grace limit |
+|---|---:|---:|
+| l2-rpc-filter | 0.363 s | 5 s |
+| op-proposer | 0.228 s | 30 s |
+| op-batcher | 0.364 s | 30 s |
+| op-node | 0.365 s | 15 s |
+| op-reth | 0.554 s | 15 s |
+
+**Recovery on December 30 (00:15:05–00:16:15).** op-reth received SIGTERM at 23:45:07.194 and RocksDB completed shutdown at 23:45:07.394. RocksDB reported recovery status `OK` at 00:15:12.228. The first new payload used the hash of the last pre-sleep block (5,591,709) as its parent. The first canonical commit after wake was 5,591,710. Both jobs returned `rc=0`, all five new processes were running at verification, and the chain reached 5,593,079 by 00:30:46.
+
+**WAL and startup.** All four WAL warnings from 23:30 through 00:30 matched the D-0185 ExEx pattern. They reported 585, 417 and 429 retained blocks before sleep and 1,252 at 00:21:39 after wake. A follow-up outside that window confirmed the count fell to 495 at 00:34:27. The known `PosixHeader` startup error recurred. No new op-reth error pattern appeared. No service or configuration changes were needed.
+
+- Next free decision id is **D-0188**.
 
 ## Template
 
