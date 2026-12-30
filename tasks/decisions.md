@@ -2095,6 +2095,59 @@ cd /Users/steveforte/fortel2-agents && FORTEL2_ENV=.env.sepolia ./scripts/stop-a
 
 - Next free decision id is **D-0188**.
 
+### D-0188 — Bound the work the public sequencer-read door can put on the live EL (RPC-1, RPC-2)
+
+**Context (2026-12-30).** A security report rated HIGH says a public caller of `https://fortel2-sequencer-rpc.onrender.com` can stall the sequencer through `scripts/rpc-method-filter.py`. The planner checked it at ForteL2 `5a288ab` (the filter is unchanged since the reported `0e6e530`) and fortel2-replica `3d57449`. That door runs a second, vendored copy of the filter, which the report did not cover.
+
+**Reproduced.** Both real filters were chained in front of a fake EL, with loopback standing in for Cloudflare. Nothing was sent to a live service.
+
+| Request to the public door | HTTP requests reaching the origin | POSTs reaching the EL |
+|---|---:|---:|
+| 200 allowed calls | 1 | 1 (batch of 200) |
+| `fortel2_versions` + 200 allowed | 1 | 200 |
+| one denied method + 200 allowed | **200** | 200 |
+| 150 parallel single calls | 150 | peak **150** concurrent |
+
+One hundred stalled request bodies held 100 origin threads for as long as the test ran. `Handler.timeout` is `None` in both copies.
+
+**What the report gets wrong.**
+- "No block-range cap" is false. op-reth v2.12.0 uses reth `op-v2.8.1-1`, which defaults to 100,000 blocks and 20,000 logs per `eth_getLogs`, and we do not override either. `fromBlock 0` to `latest` at head ~5.59M is rejected before any scan.
+- "No gas cap" is false. `--rpc.gascap=60000000` is set. The EL also allows 256 concurrent blocking requests, which is too high to protect this host.
+- Unrolling a batch does not raise EL concurrency. jsonrpsee 0.26 runs batch entries one at a time. Parallel connections are the real lever, followed by how long each one can run.
+- An origin batch cap alone is bypassed by the third row above: the gateway unrolls that batch, so the origin sees only single calls.
+- A stalled sequencer was not demonstrated. The missing bounds are proven and the effect on block production is unmeasured.
+
+**Severity: Medium.** The attack is cheap and needs no credentials, but it affects availability only, on a testnet with no uptime commitment. Render metrics for December 23–30 show no sign of abuse: the busiest six hours had about 1,800 HTTP 200 replies.
+
+**Decision.** Limit concurrency and duration at both hops.
+
+| Limit | Origin (RPC-1) | Public sequencer door (RPC-2) |
+|---|---|---|
+| POSTs with forwarded work in flight | 12 | 4 |
+| Wait for a slot, then HTTP 503 | 5 s, at most 64 waiting | 5 s, at most 64 waiting |
+| Deadline for forwarded work, per POST | 30 s | 40 s |
+| Batch items | 100 | 100 |
+| Total time to read a body | 15 s | 15 s |
+| Idle connection | 120 s | 120 s |
+
+- **12 against 4 reserves room for writes.** The origin cannot tell public reads from SettlementOS writes, because the fortel2-replica README says the public door uses the SettlementOS Access token. While the public door holds at most 4 slots per instance, writers keep at least 8, or 4 during a deploy overlap. Do not scale that service past one instance or raise its cap without raising the origin's.
+- **40 s must stay above 30 s.** Otherwise the gateway frees its slot while the origin is still working, and the cap of 4 no longer holds.
+- The in-flight caps are starting values, adjustable by environment variable. They are not measured capacity.
+
+**Rejected remediations.**
+- Batch cap of 20: the explorer batches 32 (`native-history.ts`), and `/status` and ethers v6 use 100.
+- A lower `eth_getLogs` range: the explorer's full history uses 100,000-block windows (`transfers.ts`).
+- Dropping `eth_call` or `eth_estimateGas`: `:9555` is also the authenticated write path, and writers need both.
+- Rebuilding mixed batches as one upstream POST: EL concurrency would not change, and it would require rewriting duplicate and null ids and give up per-item write results.
+
+**Order.** RPC-2 merges first. It auto-deploys, needs nothing on the mini and caps every public request by itself. RPC-1 follows, and loads when the filter restarts. This is a one-time exception to the replica repo's "ForteL2 first" rule, because the limits are fixed here.
+
+**Not covered.** One client can still take all four public slots. Public tip reads then return 503 and the explorer falls back to the replica, while writes keep their slots. Per-IP limiting (RPC-3) stays parked on R-0009's trigger, real traffic on this door. **To stop an attack today:** suspend `fortel2-sequencer-rpc` in Render. SettlementOS writes do not use it. `/status` loses its sequencer card.
+
+Briefs: `tasks/worker-prompts/RPC-1-origin-filter-limits.md`, `tasks/worker-prompts/RPC-2-public-door-limits.md`. Status: **specified, not implemented**.
+
+- Next free decision id is **D-0189**.
+
 ## Template
 
 ```
