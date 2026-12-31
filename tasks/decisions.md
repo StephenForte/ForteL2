@@ -2148,7 +2148,7 @@ One hundred stalled request bodies held 100 origin threads for as long as the te
 
 Briefs: `tasks/worker-prompts/RPC-1-origin-filter-limits.md`, `tasks/worker-prompts/RPC-2-public-door-limits.md`.
 
-**Status (2026-12-31).** RPC-2 is reviewed and approved in [fortel2-replica #113](https://github.com/StephenForte/fortel2-replica/pull/113) at `2043ed5`, and merged on 2026-12-31 at 00:07 UTC as `91a38b8`. Render deployed it to `fortel2-sequencer-rpc` at 00:08 UTC, and the startup log shows `max_inflight=4`. RPC-1 is reviewed and approved in [ForteL2 #333](https://github.com/StephenForte/ForteL2/pull/333) at `deb9e10`, not merged and not live.
+**Status (2026-12-31).** RPC-2 is reviewed and approved in [fortel2-replica #113](https://github.com/StephenForte/fortel2-replica/pull/113) at `2043ed5`, and merged on 2026-12-31 at 00:07 UTC as `91a38b8`. Render deployed it to `fortel2-sequencer-rpc` at 00:08 UTC, and the startup log shows `max_inflight=4`. RPC-1 is reviewed and approved in [ForteL2 #333](https://github.com/StephenForte/ForteL2/pull/333) at `deb9e10`, and merged on 2026-12-31 at 01:33 UTC. It is live only once `~/fortel2-agents` is on main and the filter has restarted; the filter log then shows `max_inflight=12`. That has not been confirmed.
 
 **RPC-2 review.** The planner re-ran the gate: 251 tests, 7 skipped for lack of Docker (227 and 7 on main), filter tests also on Python 3.11 and 3.12, and 18 `/status` tests. CI ran all 251. Six planner mutations each turned the filter tests red. Independent probes through both real filters and a fake EL:
 
@@ -2189,7 +2189,7 @@ So both corrections to the first version of this entry are needed.
 
 **Follow-up RPC-4 (open, not urgent; fortel2-replica).**
 1. Refuse upstream redirects. `urllib` follows a 302 and sends the Access secret to the new host. The planner reproduced this on main and on #113. Only Cloudflare or our own origin could issue such a redirect. The ForteL2 copy sends no credentials.
-2. Apply the 40 s total to connect, TLS, reply headers and chunk framing. With a 0.5 s deadline, slow reply headers took 3.7 s. Codex and Bugbot raised the same gap. It keeps a slot busy for longer, which can cause 503s but cannot add load on the sequencer.
+2. Apply the 40 s total to connect, TLS, reply headers and chunk framing. With a 0.5 s deadline, slow reply headers took 3.7 s. Codex and Bugbot raised the same gap. **Reviewed and approved in [fortel2-replica #114](https://github.com/StephenForte/fortel2-replica/pull/114) at `0287e83`, not merged.** With the real 40 s limit and slow reply headers, the live version was still waiting at 70 s and #114 stopped at 40.0 s. Twenty reply shapes over HTTP and HTTPS gave identical answers before and after, and certificate checks still work. A slow name lookup is still not interrupted. It keeps a slot busy for longer, which can cause 503s but cannot add load on the sequencer.
 3. Close R-0042's "Remaining edge" note once RPC-1 is live. The origin now counts its slot wait.
 
 - Next free decision id is **D-0189**.
