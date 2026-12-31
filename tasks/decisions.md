@@ -2148,7 +2148,7 @@ One hundred stalled request bodies held 100 origin threads for as long as the te
 
 Briefs: `tasks/worker-prompts/RPC-1-origin-filter-limits.md`, `tasks/worker-prompts/RPC-2-public-door-limits.md`.
 
-**Status (2026-12-31).** RPC-2 is reviewed and approved in [fortel2-replica #113](https://github.com/StephenForte/fortel2-replica/pull/113) at `2043ed5`, not merged. RPC-1 is not started.
+**Status (2026-12-31).** RPC-2 is reviewed and approved in [fortel2-replica #113](https://github.com/StephenForte/fortel2-replica/pull/113) at `2043ed5`, and merged on 2026-12-31 at 00:07 UTC as `91a38b8`. Render deployed it to `fortel2-sequencer-rpc` at 00:08 UTC, and the startup log shows `max_inflight=4`. RPC-1 is not started.
 
 **RPC-2 review.** The planner re-ran the gate: 251 tests, 7 skipped for lack of Docker (227 and 7 on main), filter tests also on Python 3.11 and 3.12, and 18 `/status` tests. CI ran all 251. Six planner mutations each turned the filter tests red. Independent probes through both real filters and a fake EL:
 
