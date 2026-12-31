@@ -5,11 +5,17 @@ import http.client
 import io
 import json
 import os
+import select
+import socket
+import sys
 import threading
+import time
 import unittest
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -355,6 +361,463 @@ class FilterTests(unittest.TestCase):
             rpc.require_loopback_listen("0.0.0.0")
         with self.assertRaises(SystemExit):
             rpc.require_loopback_upstream("https://example.invalid/")
+
+
+class LimitServer(ThreadingHTTPServer):
+    request_queue_size = 64
+
+    def handle_error(self, request, client_address):
+        # Some tests deliberately disconnect during a reply.
+        if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            super().handle_error(request, client_address)
+
+
+class RecordingEL(BaseHTTPRequestHandler):
+    """Record work at the EL, including requests whose clients go away."""
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        el = self.server
+        with el.lock:
+            el.seen.append(request)
+            el.active += 1
+            el.peak = max(el.peak, el.active)
+        try:
+            if el.respond and el.respond(self, request):
+                return  # The test supplied a custom reply.
+        finally:
+            # End the operation before the next request can see its reply.
+            with el.lock:
+                el.active -= 1
+
+        def result(item):
+            return {"jsonrpc": "2.0", "id": item["id"], "result": "ok"}
+
+        out = [result(item) for item in request] if isinstance(request, list) else result(request)
+        self.reply(200, json.dumps(out).encode())
+
+    def reply(self, status, data, length=None):
+        self.send_response(status)
+        self.send_header("Content-Type", JSON)
+        self.send_header("Content-Length", str(len(data) if length is None else length))
+        self.end_headers()
+        self.wfile.write(data)
+        return True
+
+
+class LimitTests(unittest.TestCase):
+    """D-0188 origin limits. Both HTTP hops use ephemeral loopback ports."""
+
+    unknown = {"code": -32000, "message": "upstream timeout; execution unknown"}
+    skipped = {"code": -32000, "message": "not executed: request deadline exceeded"}
+
+    def serve(self, handler):
+        server = LimitServer(("127.0.0.1", 0), handler)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def setUp(self):
+        self.el = self.serve(RecordingEL)
+        self.el.seen = []
+        self.el.lock = threading.Lock()
+        self.el.active = self.el.peak = 0
+        self.el.respond = None
+        env = patch.dict(os.environ, {
+            "L2_RPC_FILTER_UPSTREAM": "http://127.0.0.1:%d" % self.el.server_port,
+            "L2_RPC_FILTER_MAX_INFLIGHT": "1", "DATA_DIR": "", "no_proxy": "127.0.0.1",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        state = patch.object(rpc, "STATE", rpc.FilterState())
+        state.start()
+        self.addCleanup(state.stop)
+        self.gate = rpc.STATE.gate
+
+        class QuietFilter(rpc.Handler):
+            def log_message(self, *args):
+                pass
+
+        self.addr = self.serve(QuietFilter).server_address
+
+    def post(self, request, timeout=5):
+        conn = http.client.HTTPConnection(*self.addr, timeout=timeout)
+        try:
+            conn.request("POST", "/", json.dumps(request), {"Content-Type": JSON})
+            response = conn.getresponse()
+            data = response.read()
+            return response.status, response.headers, json.loads(data) if data else None
+        finally:
+            conn.close()
+
+    def raw(self, request):
+        sock = socket.create_connection(self.addr, timeout=3)
+        self.addCleanup(sock.close)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        data = json.dumps(request).encode()
+        sock.sendall(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n" % len(data) + data)
+        return sock
+
+    def wait_for_gate(self, active, waiting=0):
+        end = time.monotonic() + 2
+        while time.monotonic() < end:
+            with self.gate._cond:
+                if (self.gate._active, self.gate._waiting) == (active, waiting):
+                    return
+            time.sleep(0.005)
+        self.fail(f"expected {active} active and {waiting} waiting")
+
+    def test_limits_and_startup_validation(self):
+        key = "L2_RPC_FILTER_MAX_INFLIGHT"
+        del os.environ[key]
+        self.assertEqual(rpc.FilterState().gate.limit, 12)
+        self.assertEqual((rpc.MAX_SLOT_WAITERS, rpc.SLOT_WAIT_SECS), (64, 5))
+        self.assertEqual((rpc.REQUEST_DEADLINE_SECS, rpc.MAX_BATCH_ITEMS), (30, 100))
+        self.assertEqual((rpc.BODY_READ_DEADLINE_SECS, rpc.Handler.timeout), (15, 120))
+        for bad in ("0", "-1", "1.5", "one", "", "1_0", "\u0664"):
+            with self.subTest(value=bad), self.assertRaisesRegex(SystemExit, key):
+                os.environ[key] = bad
+                rpc.FilterState()
+
+    def test_peak_at_el_is_bounded_on_loopback(self):
+        os.environ["L2_RPC_FILTER_MAX_INFLIGHT"] = "3"
+        rpc.STATE = rpc.FilterState()
+        self.gate = rpc.STATE.gate
+        self.el.respond = lambda *_: time.sleep(0.04)
+        calls = [call("eth_chainId", i) for i in range(15)]
+        with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+            replies = list(pool.map(self.post, calls))
+        self.assertEqual([(s, r["id"]) for s, _, r in replies], [(200, i) for i in range(15)])
+        self.assertCountEqual(self.el.seen, calls)
+        self.assertEqual(self.el.peak, 3)
+        self.wait_for_gate(0)
+
+    def test_mixed_batch_uses_one_slot_for_all_forwards(self):
+        active = []
+        self.el.respond = lambda *_: active.append(self.gate._active)
+        with patch.object(self.gate, "acquire", wraps=self.gate.acquire) as acquire:
+            status, _, out = self.post([TX, VERSION, CHAIN, DENIED, TX])
+        self.assertEqual(active, [1, 1, 1])
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in out], ["write", 3, 2, 4, "write"])
+        self.assertEqual(self.el.seen, [TX, CHAIN, TX])
+        self.assertEqual(self.el.peak, 1)
+        acquire.assert_called_once()
+        self.wait_for_gate(0)
+
+    def test_busy_write_never_forwarded_and_local_answers_need_no_slot(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def hold(handler, request):
+            entered.set()
+            release.wait(5)
+
+        self.el.respond = hold
+        with patch.object(rpc, "SLOT_WAIT_SECS", 0.06), ThreadPoolExecutor(1) as pool:
+            first = pool.submit(self.post, CHAIN)
+            try:
+                self.assertTrue(entered.wait(2))
+                with patch.object(self.gate, "acquire", wraps=self.gate.acquire) as acquire:
+                    self.assertEqual(self.post(VERSION)[2]["result"]["schema"], 1)
+                    self.assertEqual(self.post(DENIED)[2]["error"]["code"], -32601)
+                    self.assertIsNone(self.post(notification(TX))[2])
+                    self.assertEqual(len(self.post([VERSION, DENIED, notification(TX)])[2]), 2)
+                    acquire.assert_not_called()
+                for request, ident in ((TX, "write"), ([TX, CHAIN], None), ([TX, VERSION], None)):
+                    status, headers, out = self.post(request)
+                    self.assertEqual((status, headers["Retry-After"], out["id"]), (503, "1", ident))
+                    self.assertEqual(out["error"], {
+                        "code": -32000, "message": "filter busy; request not forwarded",
+                    })
+                self.assertEqual(self.el.seen, [CHAIN])
+                self.wait_for_gate(1)
+            finally:
+                release.set()
+            self.assertEqual(first.result()[0], 200)
+        self.wait_for_gate(0)
+
+    def test_full_queue_refuses_immediately_then_waiter_runs(self):
+        with patch.object(rpc, "MAX_SLOT_WAITERS", 1), ThreadPoolExecutor(1) as pool:
+            self.assertTrue(self.gate.acquire())
+            try:
+                queued = pool.submit(self.post, TX)
+                self.wait_for_gate(1, 1)
+                self.assertEqual(self.post(CHAIN, timeout=1)[0], 503)
+                self.assertEqual(self.el.seen, [])
+            finally:
+                self.gate.release()
+            self.assertEqual(queued.result()[0], 200)
+        self.assertEqual(self.el.seen, [TX])
+        self.wait_for_gate(0)
+
+    def test_client_that_never_reads_does_not_hold_a_slot(self):
+        writing, finished = threading.Event(), threading.Event()
+        write = rpc._write_json
+
+        def observe(handler, status, payload, *args, **kwargs):
+            if len(payload) < 1024 * 1024:
+                return write(handler, status, payload, *args, **kwargs)
+            handler.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8192)
+            writing.set()
+            try:
+                return write(handler, status, payload, *args, **kwargs)
+            finally:
+                finished.set()
+
+        def big_reply(handler, request):
+            if request == CHAIN:
+                return handler.reply(200, b'{"id":2,"result":"' + b"x" * (4 << 20) + b'"}')
+
+        self.el.respond = big_reply
+        with patch.object(rpc, "_write_json", observe), patch.object(rpc, "SLOT_WAIT_SECS", 0.3):
+            stalled = self.raw(CHAIN)
+            try:
+                self.assertTrue(writing.wait(3))
+                self.assertEqual(self.post(TX)[0], 200)
+                self.assertFalse(finished.is_set())
+                self.assertEqual(self.el.seen, [CHAIN, TX])
+            finally:
+                stalled.close()
+                self.assertTrue(finished.wait(2))
+        self.wait_for_gate(0)
+
+    def test_slots_return_after_upstream_errors_and_disconnect(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def respond(handler, request):
+            if request["id"] == "error":
+                return handler.reply(503, b'{"id":"error","error":{"code":-32000}}')
+            if request["id"] == "large":
+                return handler.reply(200, b"", LIMIT + 1)
+            if request["id"] == "dropped":
+                return True
+            if request["id"] == "disconnect":
+                entered.set()
+                release.wait(5)
+
+        self.el.respond = respond
+        expected = []
+        for ident, want in (("success", 200), ("error", 503), ("large", 502), ("dropped", 502)):
+            request = call("eth_chainId", ident)
+            for body in (request, [VERSION, request]):
+                with self.subTest(ident=ident, batch=isinstance(body, list)):
+                    status, headers, _ = self.post(body)
+                    self.assertEqual(status, want)
+                    self.assertNotIn("Retry-After", headers)
+                    self.wait_for_gate(0)
+                    expected.append(request)
+                    self.assertEqual(self.el.seen, expected)
+        gone = call("eth_chainId", "disconnect")
+        sock = self.raw(gone)
+        try:
+            self.assertTrue(entered.wait(2))
+            self.wait_for_gate(1)
+        finally:
+            sock.close()
+            release.set()
+        self.wait_for_gate(0)
+        self.assertEqual(self.post(TX)[0], 200)
+        self.assertEqual(self.el.seen, expected + [gone, TX])
+
+    def test_mixed_deadline_keeps_write_and_only_marks_inflight_unknown(self):
+        def slow(handler, item):
+            if item in (TX, CHAIN):
+                time.sleep(0.4)
+
+        self.el.respond = slow
+        later = call("eth_sendRawTransaction", "later")
+        batch = [TX, VERSION, CHAIN, later, notification(TX), DENIED, call("eth_call", None)]
+        with patch.object(rpc, "REQUEST_DEADLINE_SECS", 0.6):
+            status, _, out = self.post(batch)
+        self.assertEqual(self.el.seen, [TX, CHAIN])
+        self.assertEqual(status, 502)
+        self.assertEqual([r["id"] for r in out], ["write", 3, 2, "later", 4, None])
+        self.assertEqual(out[0]["result"], "ok")
+        self.assertEqual(out[1]["result"]["schema"], 1)
+        self.assertEqual(out[2]["error"], self.unknown)
+        self.assertEqual(out[3]["error"], self.skipped)
+        self.assertEqual(out[4]["error"]["code"], -32601)
+        self.assertEqual(out[5]["error"], self.skipped)
+        self.wait_for_gate(0)
+
+    def test_expiry_between_items_never_sends_the_next_write(self):
+        # Spend the last of the budget on a local item between two forwards.
+        clock = SimpleNamespace(now=100.0)
+        clock.monotonic = lambda: clock.now
+
+        def versions():
+            clock.now += 30
+            return {"schema": 1}
+
+        with patch.object(rpc, "time", clock), patch.object(rpc, "fortel2_versions_result", versions):
+            status, _, out = self.post([CHAIN, VERSION, TX, CHAIN])
+        self.assertEqual((status, self.el.seen), (502, [CHAIN]))
+        self.assertEqual(out[0]["result"], "ok")
+        self.assertEqual(out[1]["result"], {"schema": 1})
+        self.assertEqual([r["error"] for r in out[2:]], [self.skipped, self.skipped])
+
+    def test_slot_wait_counts_against_request_deadline(self):
+        # Queue for 0.4 s, then need 0.4 s at the EL. Only 0.2 s should be left.
+        self.el.respond = lambda *_: time.sleep(0.4)
+        with patch.object(rpc, "REQUEST_DEADLINE_SECS", 0.6), ThreadPoolExecutor(1) as pool:
+            self.assertTrue(self.gate.acquire())
+            try:
+                queued = pool.submit(self.post, TX)
+                self.wait_for_gate(1, 1)
+                start = time.monotonic()
+                time.sleep(0.4)
+            finally:
+                self.gate.release()
+            status, _, out = queued.result()
+            elapsed = time.monotonic() - start
+        self.assertEqual(self.el.seen, [TX])
+        self.assertEqual(status, 502)
+        self.assertEqual((out["id"], out["error"]), ("write", self.unknown))
+        self.assertLess(elapsed, 0.78)
+        self.wait_for_gate(0)
+
+    def test_trickling_upstream_body_times_out_once(self):
+        def trickle(handler, request):
+            handler.send_response(request["id"])
+            handler.send_header("Content-Length", "100")
+            handler.end_headers()
+            for _ in range(100):
+                handler.wfile.write(b" ")
+                time.sleep(0.03)
+            return True
+
+        self.el.respond = trickle
+        with patch.object(rpc, "REQUEST_DEADLINE_SECS", 0.2):
+            for code in (200, 503):
+                request = call("eth_chainId", code)
+                start = time.monotonic()
+                status, _, out = self.post(request)
+                self.assertLess(time.monotonic() - start, 1)
+                self.assertEqual((status, out["id"], out["error"]), (502, code, self.unknown))
+                self.wait_for_gate(0)
+        self.assertEqual(self.el.seen, [call("eth_chainId", 200), call("eth_chainId", 503)])
+
+    def test_timeout_variants_never_retry_a_write(self):
+        for exc in (TimeoutError(), socket.timeout(), urllib.error.URLError(socket.timeout()),
+                    urllib.error.URLError(TimeoutError())):
+            for body, ident in ((TX, "write"), ([TX, CHAIN], None), ([TX, DENIED, CHAIN], "write")):
+                with self.subTest(exc=exc, body=body), patch.object(
+                    rpc.urllib.request, "urlopen", side_effect=exc
+                ) as opened:
+                    status, payload, _ = send(body)
+                    opened.assert_called_once()
+                    self.assertEqual(status, 502)
+                    out = json.loads(payload)
+                    if isinstance(out, list):
+                        self.assertEqual(out[2]["error"], self.skipped)
+                        out = out[0]
+                    self.assertEqual(out["id"], ident)
+                    self.assertEqual(out["error"], self.unknown)
+                    self.wait_for_gate(0)
+        self.assertEqual(self.el.seen, [])
+
+    def test_100_pass_and_101_count_every_item_before_filtering(self):
+        batch = [call("eth_chainId", i) for i in range(100)]
+        status, _, out = self.post(batch)
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in out], list(range(100)))
+        self.assertEqual(self.el.seen, [batch])
+        self.el.seen.clear()
+        for extra in (TX, notification(TX), DENIED, VERSION, None):
+            with self.subTest(extra=extra):
+                status, _, out = self.post(batch + [extra])
+                self.assertEqual(status, 200)
+                self.assertEqual(out, {"jsonrpc": "2.0", "id": None, "error": {
+                    "code": -32600, "message": "batch exceeds max 100 items",
+                }})
+        self.assertEqual(self.el.seen, [])
+
+    def test_trickled_body_hits_total_deadline_and_closes(self):
+        chunked = b"Transfer-Encoding: chunked\r\n"
+        cases = (
+            (b"Content-Length: 100\r\n", b""),
+            (chunked, b"64\r\n"),
+            (chunked, b""),              # Still reading the size line.
+            (chunked, b"0\r\nX: "),      # Still reading a trailer.
+        )
+        with patch.object(rpc, "BODY_READ_DEADLINE_SECS", 0.2):
+            for header, prefix in cases:
+                with self.subTest(header=header, prefix=prefix), socket.create_connection(
+                    self.addr, timeout=2
+                ) as sock:
+                    sock.sendall(b"POST / HTTP/1.1\r\nHost: x\r\n" + header + b"\r\n" + prefix)
+                    start = time.monotonic()
+                    for _ in range(50):
+                        sock.sendall(b"0")
+                        if select.select([sock], [], [], 0.02)[0]:
+                            break
+                    else:
+                        self.fail("trickling kept the connection open")
+                    data = bytearray()
+                    try:
+                        while True:
+                            block = sock.recv(4096)
+                            if not block:
+                                break
+                            data.extend(block)
+                    except ConnectionResetError:
+                        pass
+                    elapsed = time.monotonic() - start
+                    self.assertGreaterEqual(elapsed, 0.16)
+                    self.assertLess(elapsed, 0.9)
+                    self.assertIn(b" 400 ", data)
+                    self.assertIn(b"Connection: close", data)
+                    self.assertIn(b"body not received within 0.2 s", data)
+        self.assertEqual(self.el.seen, [])
+
+    def test_incomplete_body_does_not_hold_slot(self):
+        waiting = threading.Event()
+        read = rpc.DeadlineReader.read
+
+        def observe(reader, size):
+            waiting.set()
+            return read(reader, size)
+
+        with patch.object(rpc.DeadlineReader, "read", observe), socket.create_connection(
+            self.addr, timeout=2
+        ) as sock:
+            sock.sendall(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{")
+            self.assertTrue(waiting.wait(1))
+            self.assertEqual(self.post(TX, timeout=1)[0], 200)
+            self.assertEqual(self.el.seen, [TX])
+            sock.shutdown(socket.SHUT_WR)
+            with http.client.HTTPResponse(sock) as response:
+                response.begin()
+                self.assertEqual(response.status, 400)
+                self.assertEqual(response.getheader("Connection"), "close")
+
+    def test_keep_alive_restores_idle_timeout_after_body(self):
+        conn = http.client.HTTPConnection(*self.addr, timeout=3)
+        self.addCleanup(conn.close)
+        with patch.object(rpc, "BODY_READ_DEADLINE_SECS", 0.15):
+            conn.request("POST", "/", json.dumps(CHAIN))
+            sock = conn.sock
+            self.assertEqual(json.loads(conn.getresponse().read())["id"], 2)
+            time.sleep(0.3)
+            conn.request("POST", "/", json.dumps(TX))
+            self.assertIs(conn.sock, sock)
+            self.assertEqual(json.loads(conn.getresponse().read())["id"], "write")
+        self.assertEqual(self.el.seen, [CHAIN, TX])
+
+    def test_idle_connection_expires(self):
+        with patch.object(rpc.Handler, "timeout", 0.2):
+            sock = self.raw(CHAIN)
+            response = http.client.HTTPResponse(sock)
+            response.begin()
+            self.assertEqual(json.loads(response.read())["id"], 2)
+            self.assertEqual(sock.recv(1), b"")
+        self.assertEqual(self.el.seen, [CHAIN])
 
 
 if __name__ == "__main__":

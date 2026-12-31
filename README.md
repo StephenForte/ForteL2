@@ -854,7 +854,13 @@ The EL cannot run a second HTTP listener, so the narrow write surface is a **loo
 
 **Request IDs and writes.** Include an `id` on every call, especially `eth_sendRawTransaction`. Calls without an `id` are dropped without forwarding or replying, even within batches. A notification-only POST returns HTTP 200 with an empty body. Explicit `"id": null` still receives a response.
 
-**Limits.** Requests remain capped at 1 MiB. Responses are capped at 8 MiB, including mixed batches. Oversized replies and short declared bodies produce JSON-RPC `-32000` (HTTP 502, or the first failing status in a mixed batch). Split large reads. Submit writes separately. A failed response does not establish whether a write executed. Check the transaction hash before retrying.
+**Limits.** Request bodies are capped at 1 MiB. The filter closes the connection if the body takes more than 15 s to arrive. Idle keep-alive is 120 s. A batch may contain up to 100 items, including notifications and denials. Larger batches return HTTP 200 with one `-32600` error and a null id. Nothing is forwarded.
+
+Up to 12 POSTs can forward to the EL at once (`L2_RPC_FILTER_MAX_INFLIGHT`, integer ≥ 1). Local answers need no slot. Up to 64 more POSTs can wait for 5 s. If the queue is full or the wait expires, the filter returns HTTP 503 with `Retry-After: 1` and `-32000 filter busy; request not forwarded`.
+
+The 30 s deadline starts once the filter has read the body and includes the wait and all forwards. Mixed batches run serially and keep completed results. A timeout gives the in-flight call `-32000 upstream timeout; execution unknown` and unsent calls `-32000 not executed: request deadline exceeded`. The filter never retries.
+
+Replies are capped at 8 MiB, including mixed batches. Upstream timeouts, oversized replies and short declared bodies return HTTP 502 with `-32000` (the first failing status wins in a mixed batch). Split large reads. Submit writes separately and check the transaction hash before retrying an uncertain write.
 
 **Component versions (`fortel2_versions`, VER-1, D-0179):** the filter answers the read-only method `fortel2_versions` itself. The method is not on the allowlist and is never forwarded to the EL. The answer is built at request time from the records in `$DATA_DIR/versions/{op-reth,op-node,op-batcher,op-proposer}.json`: `{"schema": 1, "components": {...}}`, each component `{version, raw, started_at}` or `null` when there is no record.
 
