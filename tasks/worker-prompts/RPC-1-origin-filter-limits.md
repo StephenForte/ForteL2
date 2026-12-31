@@ -28,8 +28,10 @@ calls gave 150 concurrent EL requests, and 100 stalled bodies held 100 threads. 
    forward anything, and holds it for all of its forwards. Wait up to 5 s for a slot, with at most
    64 waiting. Otherwise return HTTP 503, `Retry-After: 1`, and JSON-RPC `-32000`
    `filter busy; request not forwarded`. Reject a non-integer or a value below 1 at startup.
-2. **Request deadline.** 30 s of forwarded work per POST, replacing the 60 s per-forward timeout.
-   Each forward gets the time remaining. The slot wait does not count.
+2. **Request deadline.** 30 s per POST, replacing the 60 s per-forward timeout. The clock starts
+   when the body has been read, so the slot wait counts. Each forward gets the time remaining.
+   The public door (RPC-2) relies on this: it frees its slot on the assumption that nothing it
+   sent is still running here after 30 s.
 3. **Timeout results.** A single request gets HTTP 502 with its own id. In a mixed batch, results
    already received are kept. The item in flight gets `-32000` `upstream timeout; execution unknown`,
    and items never sent get `-32000` `not executed: request deadline exceeded`.
@@ -91,6 +93,7 @@ Assert what the fake EL saw, not only the reply. Patch the limits down so the su
 - With all slots busy, `fortel2_versions` answers and a write gets 503 with zero forwards.
 - A mixed batch that hits the deadline after a write keeps the write's result, marks the in-flight
   item unknown, and never sends the rest.
+- A POST that waited for a slot still ends within 30 s of its body being read.
 - 100 items pass and 101 forward nothing.
 - A body sent one byte at a time is cut off at the total deadline, for both encodings.
 - Two requests on one connection still work after the body timeout was applied to the first.

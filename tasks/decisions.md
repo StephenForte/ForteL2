@@ -2125,13 +2125,15 @@ One hundred stalled request bodies held 100 origin threads for as long as the te
 |---|---|---|
 | POSTs with forwarded work in flight | 12 | 4 |
 | Wait for a slot, then HTTP 503 | 5 s, at most 64 waiting | 5 s, at most 64 waiting |
-| Deadline for forwarded work, per POST | 30 s | 40 s |
+| Deadline per POST | 30 s, including the slot wait | 40 s of forwarded work |
+| Sending another item of a mixed batch | until the deadline | only with at least 30 s of the 40 s left |
 | Batch items | 100 | 100 |
 | Total time to read a body | 15 s | 15 s |
 | Idle connection | 120 s | 120 s |
 
 - **12 against 4 reserves room for writes.** The origin cannot tell public reads from SettlementOS writes, because the fortel2-replica README says the public door uses the SettlementOS Access token. While the public door holds at most 4 slots per instance, writers keep at least 8, or 4 during a deploy overlap. Do not scale that service past one instance or raise its cap without raising the origin's.
 - **40 s must stay above 30 s.** Otherwise the gateway frees its slot while the origin is still working, and the cap of 4 no longer holds.
+- **Mixed batches need the 30 s rule as well.** The first version of this entry missed this; the RPC-2 worker found it. The door sends a mixed batch one item at a time and the origin starts a new 30 s for each, so a late item could outlive the door's slot. In the worker's scaled run a cap of 4 peaked at 8 without the rule and 4 with it. The operator approved the rule on 2026-12-30. The origin's 30 s includes its slot wait so that a queued item cannot outlive the slot either.
 - The in-flight caps are starting values, adjustable by environment variable. They are not measured capacity.
 
 **Rejected remediations.**
@@ -2144,7 +2146,28 @@ One hundred stalled request bodies held 100 origin threads for as long as the te
 
 **Not covered.** One client can still take all four public slots. Public tip reads then return 503 and the explorer falls back to the replica, while writes keep their slots. Per-IP limiting (RPC-3) stays parked on R-0009's trigger, real traffic on this door. **To stop an attack today:** suspend `fortel2-sequencer-rpc` in Render. SettlementOS writes do not use it. `/status` loses its sequencer card.
 
-Briefs: `tasks/worker-prompts/RPC-1-origin-filter-limits.md`, `tasks/worker-prompts/RPC-2-public-door-limits.md`. Status: **specified, not implemented**.
+Briefs: `tasks/worker-prompts/RPC-1-origin-filter-limits.md`, `tasks/worker-prompts/RPC-2-public-door-limits.md`.
+
+**Status (2026-12-31).** RPC-2 is reviewed and approved in [fortel2-replica #113](https://github.com/StephenForte/fortel2-replica/pull/113) at `2043ed5`, not merged. RPC-1 is not started.
+
+**RPC-2 review.** The planner re-ran the gate: 251 tests, 7 skipped for lack of Docker (227 and 7 on main), filter tests also on Python 3.11 and 3.12, and 18 `/status` tests. CI ran all 251. Six planner mutations each turned the filter tests red. Independent probes through both real filters and a fake EL:
+
+| Probe | main | #113 |
+|---|---|---|
+| 150 parallel calls: peak at the EL | 20 | 4 (80 served, 70 got 503) |
+| 101-item batch: calls forwarded | 100 | 0 |
+| 120 clients that disconnect: slots leaked | n/a | 0 |
+| 50 parallel calls on the loopback door: peak | 50 | 50 (uncapped, as intended) |
+| EL hangs for 55 s | not run | 502 at 40.0 s |
+| Request body sent slowly | not run | closed at 15.0 s |
+
+The explorer's native-history batches contain only allowed methods, so the 30 s rule does not affect them.
+
+**Until RPC-1 is live,** the origin still allows 60 s per call. A call running longer than 40 s can therefore outlive the door's slot, so the cap of 4 is not strict yet.
+
+**Follow-up RPC-4 (open, not urgent; fortel2-replica).**
+1. Refuse upstream redirects. `urllib` follows a 302 and sends the Access secret to the new host. The planner reproduced this on main and on #113. Only Cloudflare or our own origin could issue such a redirect. The ForteL2 copy sends no credentials.
+2. Apply the 40 s total to connect, TLS, reply headers and chunk framing. With a 0.5 s deadline, slow reply headers took 3.7 s. Codex and Bugbot raised the same gap. It keeps a slot busy for longer, which can cause 503s but cannot add load on the sequencer.
 
 - Next free decision id is **D-0189**.
 
