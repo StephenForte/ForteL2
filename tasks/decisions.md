@@ -2148,7 +2148,7 @@ One hundred stalled request bodies held 100 origin threads for as long as the te
 
 Briefs: `tasks/worker-prompts/RPC-1-origin-filter-limits.md`, `tasks/worker-prompts/RPC-2-public-door-limits.md`.
 
-**Status (2026-12-31).** RPC-2 is reviewed and approved in [fortel2-replica #113](https://github.com/StephenForte/fortel2-replica/pull/113) at `2043ed5`, and merged on 2026-12-31 at 00:07 UTC as `91a38b8`. Render deployed it to `fortel2-sequencer-rpc` at 00:08 UTC, and the startup log shows `max_inflight=4`. RPC-1 is reviewed and approved in [ForteL2 #333](https://github.com/StephenForte/ForteL2/pull/333) at `deb9e10`, and merged on 2026-12-31 at 01:33 UTC. It is live only once `~/fortel2-agents` is on main and the filter has restarted; the filter log then shows `max_inflight=12`. That has not been confirmed.
+**Status (2026-12-31).** RPC-2 is reviewed and approved in [fortel2-replica #113](https://github.com/StephenForte/fortel2-replica/pull/113) at `2043ed5`, and merged on 2026-12-31 at 00:07 UTC as `91a38b8`. Render deployed it to `fortel2-sequencer-rpc` at 00:08 UTC, and the startup log shows `max_inflight=4`. RPC-1 is reviewed and approved in [ForteL2 #333](https://github.com/StephenForte/ForteL2/pull/333) at `deb9e10`, and merged on 2026-12-31 at 01:33 UTC. It is live: on 2026-12-31 the operator read `allowlist=39 methods max_inflight=12` in the filter's startup log on the mini. Both hops now have their limits, so the reported finding is closed.
 
 **RPC-2 review.** The planner re-ran the gate: 251 tests, 7 skipped for lack of Docker (227 and 7 on main), filter tests also on Python 3.11 and 3.12, and 18 `/status` tests. CI ran all 251. Six planner mutations each turned the filter tests red. Independent probes through both real filters and a fake EL:
 
@@ -2163,7 +2163,7 @@ Briefs: `tasks/worker-prompts/RPC-1-origin-filter-limits.md`, `tasks/worker-prom
 
 The explorer's native-history batches contain only allowed methods, so the 30 s rule does not affect them.
 
-**Until RPC-1 is live,** the origin still allows 60 s per call. A call running longer than 40 s can therefore outlive the door's slot, so the cap of 4 is not strict yet.
+**Before RPC-1 was live,** the origin allowed 60 s per call, so a call running longer than 40 s could outlive the door's slot. That gap closed with RPC-1.
 
 **RPC-1 review.** The planner re-ran the filter tests over real TCP on Python 3.11, 3.12 and 3.13: 43 pass (26 on main), and no existing test changed. CI has the same 1025 PASS lines on main and the branch, with no FAIL. Ten planner mutations each turned the filter tests red. Probes used a fake EL, with the deployed RPC-2 filter in front where the public door is involved:
 
@@ -2187,10 +2187,10 @@ So both corrections to the first version of this entry are needed.
 
 **Still true after both.** A timeout frees a slot but does not cancel work the EL has already accepted, so the caps bound what the filters wait for, not strictly what the EL runs. 12 and 4 are starting values, not measured capacity.
 
-**Follow-up RPC-4 (open, not urgent; fortel2-replica).**
-1. Refuse upstream redirects. `urllib` follows a 302 and sends the Access secret to the new host. The planner reproduced this on main and on #113. Only Cloudflare or our own origin could issue such a redirect. The ForteL2 copy sends no credentials.
-2. Apply the 40 s total to connect, TLS, reply headers and chunk framing. With a 0.5 s deadline, slow reply headers took 3.7 s. Codex and Bugbot raised the same gap. **Reviewed and approved in [fortel2-replica #114](https://github.com/StephenForte/fortel2-replica/pull/114) at `0287e83`, not merged.** With the real 40 s limit and slow reply headers, the live version was still waiting at 70 s and #114 stopped at 40.0 s. Twenty reply shapes over HTTP and HTTPS gave identical answers before and after, and certificate checks still work. A slow name lookup is still not interrupted. It keeps a slot busy for longer, which can cause 503s but cannot add load on the sequencer.
-3. Close R-0042's "Remaining edge" note once RPC-1 is live. The origin now counts its slot wait.
+**Follow-up RPC-4 (fortel2-replica; item 2 done, items 1 and 3 open and not urgent).** Brief: `tasks/worker-prompts/RPC-4-refuse-upstream-redirects.md`.
+1. Refuse upstream redirects. `urllib` follows a 302 and sends the Access secret to the new host. The planner reproduced this on main and on #113. Only Cloudflare or our own origin could issue such a redirect. The ForteL2 copy sends no credentials. Re-measured at `5c032f1`: 301, 302 and 303 leak the secret and return the other host's page as HTTP 200; 307 and 308 do not leak but reach the caller as bare redirects.
+2. Apply the 40 s total to connect, TLS, reply headers and chunk framing. With a 0.5 s deadline, slow reply headers took 3.7 s. Codex and Bugbot raised the same gap. **Reviewed and approved in [fortel2-replica #114](https://github.com/StephenForte/fortel2-replica/pull/114) at `0287e83`; merged on 2026-12-31 at 02:07 UTC as `ec4c9bc` and live on Render at 02:08 UTC.** With the real 40 s limit and slow reply headers, the live version was still waiting at 70 s and #114 stopped at 40.0 s ("live version" here means the one before #114). Twenty reply shapes over HTTP and HTTPS gave identical answers before and after, and certificate checks still work. A slow name lookup is still not interrupted. It keeps a slot busy for longer, which can cause 503s but cannot add load on the sequencer.
+3. Close the slot-wait part of R-0042's "Remaining edges" note. RPC-1 is live, so the origin now counts its slot wait. R-0043 is assigned to RPC-4 for this.
 
 - Next free decision id is **D-0189**.
 
